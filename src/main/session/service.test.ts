@@ -5,7 +5,6 @@ import path from "node:path";
 import { SessionService } from "./service";
 import { AgentRuntime } from "../agent/runtime";
 import { realCodingAgentLoaders } from "../agent/test-support/real-coding-agent-loaders";
-import { realAgentCoreLoaders } from "../agent/test-support/real-agent-core-loaders";
 import { buildFakeModelRuntime, FAKE_PROVIDER_ID } from "../agent/test-support/fake-model-runtime";
 import type { ChatEvent, StartChatRequest } from "../../shared/events";
 
@@ -48,7 +47,7 @@ describe("SessionService sees sessions written by the real AgentRuntime (issue #
   });
 
   function makeSessionService(): SessionService {
-    return new SessionService(() => cwd, realAgentCoreLoaders, realCodingAgentLoaders);
+    return new SessionService(() => cwd, realCodingAgentLoaders);
   }
 
   async function runRealChatTurn(conversationId: string, text: string): Promise<ChatEvent[]> {

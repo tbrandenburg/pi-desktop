@@ -7,7 +7,6 @@ import { registerIpcHandlers } from "./ipc";
 import { AgentRuntime as RealAgentRuntime } from "./agent/runtime";
 import type { AgentRuntime, AgentRuntimeRunArgs } from "./agent/runtime";
 import type { ChatEvent, ModelInfo, StartChatRequest } from "../shared/events";
-import { realAgentCoreLoaders } from "./agent/test-support/real-agent-core-loaders";
 import { realCodingAgentLoaders } from "./agent/test-support/real-coding-agent-loaders";
 import { buildFakeModelRuntime, FAKE_PROVIDER_ID } from "./agent/test-support/fake-model-runtime";
 import { realModelsLoaders } from "./model/test-support/real-models-loaders";
@@ -108,7 +107,6 @@ describe("IPC settings round-trip integration", () => {
     process.env.PI_CODING_AGENT_DIR = agentDir;
     memoryStore.set("workspaceDir", workspaceDir);
     registerIpcHandlers(() => null as unknown as BrowserWindow, {
-      agentCoreLoaders: realAgentCoreLoaders,
       codingAgentLoaders: realCodingAgentLoaders,
     });
   });
@@ -255,7 +253,6 @@ describe("IPC settings round-trip integration", () => {
       webContents: { send: (_channel: string, payload: unknown) => sent.push(payload) },
     } as unknown as BrowserWindow;
     registerIpcHandlers(() => fakeWindow, {
-      agentCoreLoaders: realAgentCoreLoaders,
       codingAgentLoaders: realCodingAgentLoaders,
     });
 
@@ -455,7 +452,6 @@ describe("IPC settings round-trip integration", () => {
       // own ~/.pi/agent instead of needing yet another injection seam.
       process.env.HOME = home;
       registerIpcHandlers(() => fakeWindow, {
-        agentCoreLoaders: realAgentCoreLoaders,
         codingAgentLoaders: realCodingAgentLoaders,
         bundledExtensionPaths: [path.join(bundledDir, "dist", "index.js")],
         modelsLoaders: realModelsLoaders,
@@ -508,7 +504,6 @@ describe("IPC settings round-trip integration", () => {
       const { listConfiguredModels } = await import("./model/pi-config");
       vi.mocked(listConfiguredModels).mockImplementation((...args) => actual.listConfiguredModels(...args));
       registerIpcHandlers(() => null as unknown as BrowserWindow, {
-        agentCoreLoaders: realAgentCoreLoaders,
         codingAgentLoaders: realCodingAgentLoaders,
         bundledExtensionPaths: [path.join(bundledDir, "dist", "index.js")],
         modelsLoaders: realModelsLoaders,

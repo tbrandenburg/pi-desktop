@@ -6,7 +6,6 @@ import path from "node:path";
 import WebSocket from "ws";
 import { createIpcHandlerRegistry } from "../ipc";
 import { startWebBridgeServer, type WebBridgeServer } from "./server";
-import { realAgentCoreLoaders } from "../agent/test-support/real-agent-core-loaders";
 import { realCodingAgentLoaders } from "../agent/test-support/real-coding-agent-loaders";
 import { invalidateModelsCache } from "../model/registry-cache";
 import { clearAllStatus } from "../model/model-status";
@@ -64,7 +63,6 @@ describe("web-bridge server (issue #228)", () => {
     memoryStore.set("workspaceDir", workspaceDir);
 
     const registry = createIpcHandlerRegistry(() => null, {
-      agentCoreLoaders: realAgentCoreLoaders,
       codingAgentLoaders: realCodingAgentLoaders,
     });
     server = await startWebBridgeServer(registry, 0);
@@ -119,7 +117,6 @@ describe("web-bridge server (issue #228)", () => {
 
   it("pushes a chat:event over the shared WebSocket to a connected client (push/streaming side, issue #228)", async () => {
     const registry = createIpcHandlerRegistry(() => null, {
-      agentCoreLoaders: realAgentCoreLoaders,
       codingAgentLoaders: realCodingAgentLoaders,
     });
     const wsServer = await startWebBridgeServer(registry, 0);
@@ -154,7 +151,6 @@ describe("web-bridge server (issue #228)", () => {
     const occupiedPort = (occupied.address() as net.AddressInfo).port;
 
     const registry = createIpcHandlerRegistry(() => null, {
-      agentCoreLoaders: realAgentCoreLoaders,
       codingAgentLoaders: realCodingAgentLoaders,
     });
     const fallbackServer = await startWebBridgeServer(registry, occupiedPort);

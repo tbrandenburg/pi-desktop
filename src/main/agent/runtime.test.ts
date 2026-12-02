@@ -34,7 +34,7 @@ function writeFixturePackage(dir: string, markerName: string): string {
   fs.writeFileSync(
     path.join(dir, "extension.js"),
     `module.exports = function (pi) {
-      pi.registerCommand("${markerName}", { description: "marker command" }, async () => {});
+      pi.registerCommand("${markerName}", { description: "marker command", handler: async () => {} });
     };`,
   );
   return dir;
