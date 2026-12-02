@@ -90,6 +90,27 @@ jobs:
           path: smoke-artifacts/
           if-no-files-found: warn
           retention-days: 30
+      # The ZIP is the durable artifact. Also emit numbered base64 PNG
+      # chunks so an API client can reconstruct and visually inspect the
+      # image directly from job logs, even without ZIP access. Only the
+      # isolated, credential-free smoke screenshot is exported.
+      - name: Export screenshot for API inspection
+        if: always()
+        run: |
+          node --input-type=module <<'JS'
+          import fs from 'node:fs';
+          import crypto from 'node:crypto';
+          const path = 'smoke-artifacts/startup.png';
+          if (fs.existsSync(path)) {
+            const png = fs.readFileSync(path);
+            const encoded = png.toString('base64');
+            console.log('SMOKE_PNG_SHA256 ' + crypto.createHash('sha256').update(png).digest('hex'));
+            console.log('SMOKE_PNG_COUNT ' + Math.ceil(encoded.length / 2048));
+            for (let i = 0; i < encoded.length; i += 2048) {
+              console.log('SMOKE_PNG_PART ' + (i / 2048) + ' ' + encoded.slice(i, i + 2048));
+            }
+          }
+          JS
       - name: Link evidence
         if: always() && steps.evidence.outputs.artifact-url != ''
         run: |
