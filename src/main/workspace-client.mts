@@ -37,7 +37,7 @@ export function createWorkspaceHandlers(pi: PiClient, workspace: string) {
     }
     return snapshot;
   };
-  const guard = async <T>(threadId: string, operation: () => Promise<T>) => {
+  const guard = async <T,>(threadId: string, operation: () => Promise<T>) => {
     await owned(threadId);
     return operation();
   };
