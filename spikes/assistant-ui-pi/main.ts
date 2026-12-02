@@ -5,14 +5,22 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { createPiNodeClient, getPiThreadSupervisor, type PiClient } from "@assistant-ui/react-pi/node";
 import { z } from "zod";
 
-await app.whenReady();
-const selected = process.env.PI_POC_WORKSPACE ??
-  (await dialog.showOpenDialog({ properties: ["openDirectory"] })).filePaths[0];
-if (!selected) {
-  app.quit();
-} else {
+// Electron emits ready after the ESM entry module has finished evaluating.
+// Do not await whenReady at module scope: that creates a startup deadlock.
+console.info("Adapter proof: main module loaded");
+void app.whenReady().then(async () => {
+  console.info("Adapter proof: Electron ready");
+  const selected = process.env.PI_POC_WORKSPACE ??
+    (await dialog.showOpenDialog({ properties: ["openDirectory"] })).filePaths[0];
+  if (!selected) {
+    app.quit();
+    return;
+  }
   await start(await realpath(selected));
-}
+}).catch((error: unknown) => {
+  console.error("Adapter proof: startup failed", error);
+  app.exit(1);
+});
 
 async function start(workspace: string) {
   const agentDir = process.env.PI_CODING_AGENT_DIR;
@@ -163,5 +171,9 @@ async function start(workspace: string) {
     clearSubscriptions();
     void getPiThreadSupervisor().dispose();
   });
+  win.webContents.on("preload-error", (_event, _path, error) => console.error("Adapter proof: preload failed", error));
+  win.webContents.on("did-fail-load", (_event, code, description) => console.error("Adapter proof: load failed", code, description));
+  win.webContents.on("render-process-gone", (_event, details) => console.error("Adapter proof: renderer exited", details.reason, details.exitCode));
   await win.loadFile(entry);
+  console.info("Adapter proof: renderer document loaded");
 }

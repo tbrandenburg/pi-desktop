@@ -55,6 +55,11 @@ jobs:
           cleanup() {
             local status=$?
             trap - EXIT
+            if (( status != 0 )); then
+              echo "Packaged proof failed (exit $status); last Electron and CDP output:"
+              tail -n 80 smoke-artifacts/electron.log smoke-artifacts/smoke.log 2>/dev/null || true
+              curl --max-time 2 -fsS "http://127.0.0.1:$PORT/json/version" || true
+            fi
             kill -TERM -- "-$PID" 2>/dev/null || true
             wait "$PID" 2>/dev/null || true
             rm -rf "$PROFILE"
@@ -65,7 +70,13 @@ jobs:
           SCRIPT=../../scripts/cdp-drive.ts
           deadline=$((SECONDS + 75))
           while (( SECONDS < deadline )); do
-            timeout 8s "$CDP" "$SCRIPT" "$PORT" text >smoke-artifacts/smoke.log 2>&1 || true
+            if ! kill -0 "$PID" 2>/dev/null; then
+              echo "Electron exited before startup checks" >&2
+              exit 1
+            fi
+            if curl --max-time 2 -fsS "http://127.0.0.1:$PORT/json" >smoke-artifacts/cdp-targets.json; then
+              timeout 8s "$CDP" "$SCRIPT" "$PORT" text >smoke-artifacts/smoke.log 2>&1 || true
+            fi
             if grep -Fq 'Persisted workspace proof' smoke-artifacts/smoke.log && grep -Fq 'New chat' smoke-artifacts/smoke.log; then break; fi
             sleep 0.2
           done
