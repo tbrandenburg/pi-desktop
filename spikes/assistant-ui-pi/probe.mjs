@@ -1,6 +1,6 @@
 // Real Pi SDK + published node adapter; only the model's network boundary is a fixture.
 import assert from "node:assert/strict";
-import { mkdtemp, mkdir, rm } from "node:fs/promises";
+import { mkdtemp, mkdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
@@ -33,8 +33,9 @@ function seedSession(cwd, title) {
 }
 
 if (seed) {
-  seedSession(a, "Persisted workspace proof");
-  seedSession(b, "Other workspace must not appear");
+  const localId = seedSession(a, "Persisted workspace proof");
+  const foreignId = seedSession(b, "Other workspace must not appear");
+  await writeFile(join(agentDir, "proof-ids.json"), JSON.stringify({ localId, foreignId }));
 } else {
   let supervisor;
   try {

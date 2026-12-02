@@ -88,6 +88,7 @@ jobs:
           ! grep -Eq '^Error:|Thread not in selected workspace' smoke-artifacts/smoke.log
           ! grep -Fq "Error occurred in handler" smoke-artifacts/electron.log
           test -s smoke-artifacts/startup.png
+          timeout 35s node packaged-probe.mjs "$PORT" | tee smoke-artifacts/behavior.log
       - name: Upload proof evidence
         if: always()
         uses: actions/upload-artifact@v7
