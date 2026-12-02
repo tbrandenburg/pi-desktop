@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Directly replaces two known-vulnerable transitive dependencies nested
+// Directly replaces known-vulnerable transitive dependencies nested
 // under @earendil-works/pi-coding-agent's own private node_modules with
 // their real, patched npm content.
 //
@@ -26,13 +26,13 @@
 //   undici resolution completely untouched (natural, safe 7.x resolution,
 //   unaffected by these CVEs, no override needed), and instead fetches the
 //   real patched tarballs directly from the npm registry and replaces the
-//   two specific nested vulnerable copies in place -- the exact files
+//   specific nested vulnerable copies in place -- the exact files
 //   pi-coding-agent's own `require()` calls resolve to at runtime, and the
 //   exact files `npm audit` reports as vulnerable.
 //
 // Idempotent: safe to run on every `npm install` (wired via postinstall).
 // No-ops quietly if the nested package isn't present at the expected path.
-// Also rewrites the two corresponding package-lock.json entries (version,
+// Also rewrites the corresponding package-lock.json entries (version,
 // resolved URL, integrity) to match the real patched tarball -- `npm audit`
 // reads package-lock.json's recorded metadata, not actual node_modules
 // content, so patching files on disk alone would leave `npm audit` still
@@ -44,10 +44,14 @@
 // npm's nested override fails to materialize. The November audit also
 // requires brace-expansion >=5.0.12. Leave jsdom's undici alone.
 //
+// December 2026 audit refresh: pi-coding-agent@0.84.1 also pins
+// cross-spawn@7.0.6 (GHSA-ghv9-86vm-4v8m). Use 7.1.2, which includes
+// the follow-up Windows security and compatibility fixes, and retain the
+// scoped override plus the existing nested-install fallback.
+//
 // See tracking issue: https://github.com/tbrandenburg/pi-desktop/issues/99
 // Remove this once @earendil-works/pi-coding-agent publishes a release with
-// undici/minimatch bumped past these versions (their main branch already
-// has this fix as of this writing, just not yet released to npm).
+// undici/minimatch/cross-spawn bumped past these versions.
 import { execFileSync } from "node:child_process";
 
 // On Windows, `npm` resolves to the `npm.cmd` shim. Node's own docs are
@@ -107,6 +111,20 @@ const patches = [
       "node_modules/@earendil-works/pi-coding-agent/node_modules/brace-expansion",
     name: "brace-expansion",
     version: "5.0.12",
+  },
+  {
+    nestedPath: join(
+      repoRoot,
+      "node_modules",
+      "@earendil-works",
+      "pi-coding-agent",
+      "node_modules",
+      "cross-spawn",
+    ),
+    lockKey:
+      "node_modules/@earendil-works/pi-coding-agent/node_modules/cross-spawn",
+    name: "cross-spawn",
+    version: "7.1.2",
   },
 ];
 

@@ -41,7 +41,8 @@
     "@emnapi/runtime": "1.11.3",
     "@emnapi/wasi-threads": "1.2.3",
     "@earendil-works/pi-coding-agent": {
-      "undici": "8.12.2"
+      "undici": "8.12.2",
+      "cross-spawn": "7.1.2"
     }
   },
   "dependencies": {
@@ -56,7 +57,7 @@
     "react-markdown": "^10.1.0",
     "react-syntax-highlighter": "^16.1.2",
     "remark-gfm": "^4.0.0",
-    "ws": "^8.22.1",
+    "ws": "^8.23.1",
     "zod": "^4.6.7",
     "zustand": "^5.0.16"
   },
