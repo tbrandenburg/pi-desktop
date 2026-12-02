@@ -1,0 +1,102 @@
+name: Disposable assistant-ui Pi proof
+on:
+  pull_request:
+    paths:
+      - 'spikes/assistant-ui-pi/**'
+      - '.github/workflows/assistant-ui-pi-proof.yml'
+
+jobs:
+  adapter-proof:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    defaults:
+      run:
+        working-directory: spikes/assistant-ui-pi
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: '.nvmrc'
+      - name: Resolve isolated proof dependencies
+        run: |
+          npm view @assistant-ui/react-pi@0.0.35 version peerDependencies dependencies --json
+          npm install --package-lock-only --ignore-scripts
+          npm ci
+          npm ls @assistant-ui/react-pi @assistant-ui/react @earendil-works/pi-coding-agent @earendil-works/pi-agent-core @earendil-works/pi-ai
+      - run: npm run check
+      - run: npm run probe
+      - run: npm audit --omit=dev --audit-level=low
+      - run: npm run pack
+      - name: Install existing CDP tooling
+        working-directory: .
+        run: npm ci
+      - name: Launch isolated unpacked proof and inspect startup
+        run: |
+          set -Eeuo pipefail
+          mkdir -p smoke-artifacts
+          PROFILE=$(mktemp -d)
+          mkdir -p "$PROFILE"/{home,config,cache,data,agent,workspace,user-data}
+          export HOME="$PROFILE/home" XDG_CONFIG_HOME="$PROFILE/config" XDG_CACHE_HOME="$PROFILE/cache" XDG_DATA_HOME="$PROFILE/data"
+          export PI_CODING_AGENT_DIR="$PROFILE/agent" PI_POC_WORKSPACE="$PROFILE/workspace" PI_OFFLINE=1
+          node probe.mjs --seed
+          command -v xvfb-run >/dev/null || { sudo apt-get update && sudo apt-get install -y xvfb xauth; }
+          PORT=
+          for candidate in $(shuf -i 9222-9399 -n 40); do
+            if ! ss -ltnH "sport = :$candidate" | grep -q .; then PORT=$candidate; break; fi
+          done
+          test -n "$PORT"
+          printf 'Commit: %s\n' "$GITHUB_SHA" > smoke-artifacts/build.txt
+          setsid xvfb-run -a --server-args="-screen 0 1440x1000x24" release/linux-unpacked/pi-desktop-assistant-ui-poc --no-sandbox --disable-gpu --remote-debugging-address=127.0.0.1 --remote-debugging-port="$PORT" --user-data-dir="$PROFILE/user-data" >smoke-artifacts/electron.log 2>&1 &
+          PID=$!
+          cleanup() {
+            local status=$?
+            trap - EXIT
+            kill -TERM -- "-$PID" 2>/dev/null || true
+            wait "$PID" 2>/dev/null || true
+            rm -rf "$PROFILE"
+            exit "$status"
+          }
+          trap cleanup EXIT
+          CDP=../../node_modules/.bin/tsx
+          SCRIPT=../../scripts/cdp-drive.ts
+          deadline=$((SECONDS + 75))
+          while (( SECONDS < deadline )); do
+            timeout 8s "$CDP" "$SCRIPT" "$PORT" text >smoke-artifacts/smoke.log 2>&1 || true
+            if grep -Fq 'Persisted workspace proof' smoke-artifacts/smoke.log && grep -Fq 'New chat' smoke-artifacts/smoke.log; then break; fi
+            sleep 0.2
+          done
+          timeout 15s "$CDP" "$SCRIPT" "$PORT" screenshot smoke-artifacts/startup.png
+          grep -Fq 'Persisted workspace proof' smoke-artifacts/smoke.log
+          grep -Fq 'New chat' smoke-artifacts/smoke.log
+          grep -Fq "$PI_POC_WORKSPACE" smoke-artifacts/smoke.log
+          ! grep -Fq 'Other workspace must not appear' smoke-artifacts/smoke.log
+          test -s smoke-artifacts/startup.png
+      - name: Upload proof evidence
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: assistant-ui-pi-proof-${{ github.run_id }}-${{ github.run_attempt }}
+          path: spikes/assistant-ui-pi/smoke-artifacts/
+          if-no-files-found: warn
+          retention-days: 30
+      - name: Export screenshot for API inspection
+        if: always()
+        run: |
+          node --input-type=module <<'JS'
+          import fs from 'node:fs';
+          import crypto from 'node:crypto';
+          const path = 'smoke-artifacts/startup.png';
+          if (fs.existsSync(path)) {
+            const png = fs.readFileSync(path);
+            const encoded = png.toString('base64');
+            console.log('SMOKE_PNG_SHA256 ' + crypto.createHash('sha256').update(png).digest('hex'));
+            console.log('SMOKE_PNG_COUNT ' + Math.ceil(encoded.length / 2048));
+            for (let i = 0; i < encoded.length; i += 2048) {
+              console.log('SMOKE_PNG_PART ' + (i / 2048) + ' ' + encoded.slice(i, i + 2048));
+            }
+          }
+          JS
