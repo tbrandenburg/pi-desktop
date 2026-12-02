@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Duration-budget check for the test suite (see issues #185, #197).
 #
-# Runs `vitest run --reporter=json` (capturing its JSON report to a temp
-# file), then checks:
+# Runs Vitest with its console and JSON reporters (capturing the JSON
+# report to a temp file for timing, while printing failures), then checks:
 #   1. Total wall-clock duration against a threshold that differs between
 #      local dev machines and CI (CI is measurably slower/noisier): 90s
 #      local, 150s CI (detected via the standard `CI` env var GitHub
@@ -79,7 +79,8 @@ else
   report_file=$(mktemp /tmp/vitest-report.XXXXXX.json)
   trap 'rm -f "$report_file"' EXIT
 
-  npm run test -- --reporter=json --outputFile="$report_file"
+  # Keep the JSON timing report while exposing failed assertions in CI logs.
+  npm run test -- --reporter=default --reporter=json --outputFile.json="$report_file"
   test_status=$?
 
   if [ ! -s "$report_file" ]; then
