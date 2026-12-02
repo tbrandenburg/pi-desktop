@@ -57,3 +57,42 @@ jobs:
       - run: make test
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  # Independent, secret-free visual smoke check of the actual packaged app.
+  # Runs in parallel with unit tests; do not extend the normal test path.
+  packaged-ui-smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: '.nvmrc'
+          cache: 'npm'
+      - run: npm ci
+      - name: Build unpacked Linux production app
+        run: npm run pack -- --publish never
+      - name: Launch app and capture screenshot
+        run: |
+          mkdir -p smoke-artifacts
+          command -v xvfb-run >/dev/null || { sudo apt-get update && sudo apt-get install -y xvfb xauth; }
+          xvfb-run -a --server-args="-screen 0 1440x1000x24" bash scripts/smoke-packaged-ui.sh
+      - name: Upload visual smoke evidence
+        if: always()
+        id: evidence
+        uses: actions/upload-artifact@v7
+        with:
+          name: packaged-ui-smoke-${{ github.run_id }}-${{ github.run_attempt }}
+          path: smoke-artifacts/
+          if-no-files-found: warn
+          retention-days: 30
+      - name: Link evidence
+        if: always() && steps.evidence.outputs.artifact-url != ''
+        run: |
+          printf '### Packaged UI smoke\n\n[Download screenshot and logs](%s)\n\n' "$ARTIFACT_URL" >> "$GITHUB_STEP_SUMMARY"
+        env:
+          ARTIFACT_URL: ${{ steps.evidence.outputs.artifact-url }}
