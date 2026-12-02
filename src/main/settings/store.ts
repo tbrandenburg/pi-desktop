@@ -1,5 +1,6 @@
 import os from "node:os";
 import type StoreType from "electron-store";
+import { nativeDynamicImport } from "../native-import";
 import type {
   ChatMessage,
   ProviderSettings,
@@ -41,15 +42,28 @@ const DEFAULT_SETTINGS: SettingsSchema = {
  * Thin wrapper around electron-store. Kept isolated so the rest of the main
  * process does not depend on the storage implementation directly.
  */
+export type SettingsStoreModuleLoader = () => Promise<typeof import("electron-store")>;
+
+// electron-store 12 is ESM-only. Preserve the native import in compiled
+// CommonJS, as for Pi's SDK, and inject the normal import in Vitest.
+const defaultLoadStoreModule: SettingsStoreModuleLoader = async () =>
+  (await nativeDynamicImport("electron-store")) as typeof import("electron-store");
+
 export class SettingsStore {
   private store: StoreType<SettingsSchema> | null = null;
 
+  constructor(
+    private readonly loadStoreModule: SettingsStoreModuleLoader = defaultLoadStoreModule,
+    private readonly cwd?: string,
+  ) {}
+
   private async load() {
     if (this.store) return this.store;
-    const { default: Store } = await import("electron-store");
+    const { default: Store } = await this.loadStoreModule();
     this.store = new Store<SettingsSchema>({
       name: "provider-settings",
       defaults: DEFAULT_SETTINGS,
+      ...(this.cwd === undefined ? {} : { cwd: this.cwd }),
     });
     return this.store;
   }

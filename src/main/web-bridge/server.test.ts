@@ -64,6 +64,7 @@ describe("web-bridge server (issue #228)", () => {
 
     const registry = createIpcHandlerRegistry(() => null, {
       codingAgentLoaders: realCodingAgentLoaders,
+      settingsStoreModuleLoader: () => import("electron-store"),
     });
     server = await startWebBridgeServer(registry, 0);
     baseUrl = `http://127.0.0.1:${server.port}`;
@@ -118,6 +119,7 @@ describe("web-bridge server (issue #228)", () => {
   it("pushes a chat:event over the shared WebSocket to a connected client (push/streaming side, issue #228)", async () => {
     const registry = createIpcHandlerRegistry(() => null, {
       codingAgentLoaders: realCodingAgentLoaders,
+      settingsStoreModuleLoader: () => import("electron-store"),
     });
     const wsServer = await startWebBridgeServer(registry, 0);
     try {
@@ -152,6 +154,7 @@ describe("web-bridge server (issue #228)", () => {
 
     const registry = createIpcHandlerRegistry(() => null, {
       codingAgentLoaders: realCodingAgentLoaders,
+      settingsStoreModuleLoader: () => import("electron-store"),
     });
     const fallbackServer = await startWebBridgeServer(registry, occupiedPort);
     try {

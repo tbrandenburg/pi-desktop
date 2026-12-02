@@ -108,6 +108,7 @@ describe("IPC settings round-trip integration", () => {
     memoryStore.set("workspaceDir", workspaceDir);
     registerIpcHandlers(() => null as unknown as BrowserWindow, {
       codingAgentLoaders: realCodingAgentLoaders,
+      settingsStoreModuleLoader: () => import("electron-store"),
     });
   });
 
@@ -254,6 +255,7 @@ describe("IPC settings round-trip integration", () => {
     } as unknown as BrowserWindow;
     registerIpcHandlers(() => fakeWindow, {
       codingAgentLoaders: realCodingAgentLoaders,
+      settingsStoreModuleLoader: () => import("electron-store"),
     });
 
     // Populate this second registration's own `lastFullModels` cache by
@@ -453,6 +455,7 @@ describe("IPC settings round-trip integration", () => {
       process.env.HOME = home;
       registerIpcHandlers(() => fakeWindow, {
         codingAgentLoaders: realCodingAgentLoaders,
+        settingsStoreModuleLoader: () => import("electron-store"),
         bundledExtensionPaths: [path.join(bundledDir, "dist", "index.js")],
         modelsLoaders: realModelsLoaders,
         agentRuntime: fakeRuntime,
@@ -505,6 +508,7 @@ describe("IPC settings round-trip integration", () => {
       vi.mocked(listConfiguredModels).mockImplementation((...args) => actual.listConfiguredModels(...args));
       registerIpcHandlers(() => null as unknown as BrowserWindow, {
         codingAgentLoaders: realCodingAgentLoaders,
+        settingsStoreModuleLoader: () => import("electron-store"),
         bundledExtensionPaths: [path.join(bundledDir, "dist", "index.js")],
         modelsLoaders: realModelsLoaders,
       });
