@@ -52,26 +52,7 @@ describe("SettingsStore persistence (real electron-store)", () => {
   });
 
   function newStoreAt(dir: string): SettingsStore {
-    const store = new SettingsStore();
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    (store as any).load = async function load() {
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      if ((this as any).store) return (this as any).store;
-      const { default: Store } = await import("electron-store");
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      (this as any).store = new Store({
-        name: "provider-settings",
-        cwd: dir,
-        defaults: {
-          apiKey: "",
-          baseUrl: "https://api.openai.com/v1",
-          model: "gpt-4o-mini",
-        },
-      });
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      return (this as any).store;
-    };
-    return store;
+    return new SettingsStore(() => import("electron-store"), dir);
   }
 
   it("persists provider settings to disk and reloads them in a fresh SettingsStore instance", async () => {
@@ -200,8 +181,8 @@ describe("SettingsStore persistence (real electron-store)", () => {
 
     expect(summary.hasApiKey).toBe(false);
     expect(summary).toEqual({
-      baseUrl: "https://api.openai.com/v1",
-      model: "gpt-4o-mini",
+      baseUrl: "",
+      model: "",
       hasApiKey: false,
     });
   });

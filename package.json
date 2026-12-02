@@ -43,13 +43,16 @@
     "@earendil-works/pi-coding-agent": {
       "cross-spawn": "7.1.2",
       "minimatch": "11.0.8"
+    },
+    "standardwebhooks": {
+      "@stablelib/ed25519": "2.1.0"
     }
   },
   "dependencies": {
     "@earendil-works/pi-agent-core": "1.7.0",
     "@earendil-works/pi-ai": "1.7.0",
     "@earendil-works/pi-coding-agent": "1.7.0",
-    "electron-store": "^8.2.0",
+    "electron-store": "^12.0.0",
     "immer": "^11.2.9",
     "lucide-react": "^1.69.0",
     "react": "^19.3.1",
@@ -74,16 +77,16 @@
     "@types/react-syntax-highlighter": "^15.5.13",
     "@types/ws": "^8.18.2",
     "@vitejs/plugin-react": "^6.2.1",
-    "@vitest/coverage-v8": "^4.1.10",
+    "@vitest/coverage-v8": "^5.1.0",
     "concurrently": "^10.0.6",
-    "electron": "^43.2.0",
+    "electron": "^45.2.3",
     "electron-builder": "^26.18.0",
-    "jsdom": "^30.0.1",
+    "jsdom": "^31.0.0",
     "oxlint": "^1.91.0",
     "tailwindcss": "^4.3.3",
     "tsx": "^4.23.15",
-    "typescript": "^6.0.3",
+    "typescript": "^7.0.2",
     "vite": "^8.3.6",
-    "vitest": "^4.1.10"
+    "vitest": "^5.1.0"
   }
 }

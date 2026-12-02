@@ -1,0 +1,76 @@
+# Temporary diagnostic workflow for the final dependency migration.
+# Remove once the generated lockfile is committed. Normal CI is unchanged.
+name: Major dependency bootstrap
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+permissions:
+  contents: read
+jobs:
+  resolve-and-validate:
+    if: github.head_ref == 'chore/final-major-dependencies' && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: '.nvmrc'
+      - run: npm install --package-lock-only --ignore-scripts --no-audit --no-fund
+      - name: Export generated lockfile
+        run: |
+          node --input-type=module <<'JS'
+          import fs from 'node:fs';
+          import crypto from 'node:crypto';
+          const data = fs.readFileSync('package-lock.json');
+          const encoded = data.toString('base64');
+          console.log('MAJOR_LOCK_SHA256 ' + crypto.createHash('sha256').update(data).digest('hex'));
+          console.log('MAJOR_LOCK_COUNT ' + Math.ceil(encoded.length / 2048));
+          for (let i = 0; i < encoded.length; i += 2048) {
+            console.log('MAJOR_LOCK_PART ' + (i / 2048) + ' ' + encoded.slice(i, i + 2048));
+          }
+          JS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: major-dependencies-package-lock
+          path: package-lock.json
+          retention-days: 7
+      - run: npm ci
+        id: clean-install
+      - run: sudo apt-get update && sudo apt-get install -y ffmpeg
+        id: ffmpeg
+      - run: npm run check:pi-lockstep
+        if: steps.clean-install.outcome == 'success'
+      - run: make audit
+        if: ${{ !cancelled() && steps.clean-install.outcome == 'success' }}
+      - run: npm run check
+        if: ${{ !cancelled() && steps.clean-install.outcome == 'success' }}
+      - run: make test
+        if: ${{ !cancelled() && steps.clean-install.outcome == 'success' && steps.ffmpeg.outcome == 'success' }}
+      - run: npm run build
+        if: ${{ !cancelled() && steps.clean-install.outcome == 'success' }}
+      - name: Verify webhook signature implementation loads
+        if: ${{ !cancelled() && steps.clean-install.outcome == 'success' }}
+        run: |
+          node --input-type=module <<'JS'
+          import assert from 'node:assert/strict';
+          import { createRequire } from 'node:module';
+          import { randomBytes } from 'node:crypto';
+          import { readFileSync } from 'node:fs';
+          import { dirname, join } from 'node:path';
+          const require = createRequire(import.meta.url);
+          const webhooks = require('standardwebhooks');
+          const fromWebhook = createRequire(require.resolve('standardwebhooks'));
+          const ed = fromWebhook('@stablelib/ed25519');
+          const dir = dirname(fromWebhook.resolve('@stablelib/ed25519'));
+          const manifest = JSON.parse(readFileSync(join(dir, '../package.json'), 'utf8'));
+          assert.equal(manifest.version, '2.1.0');
+          assert.equal(typeof webhooks.Webhook, 'function');
+          const kp = ed.generateKeyPairFromSeed(randomBytes(32));
+          const msg = Buffer.from('pi-desktop signature compatibility');
+          const signature = ed.sign(kp.secretKey, msg);
+          assert.equal(ed.verify(kp.publicKey, msg, signature), true);
+          assert.equal(ed.verify(kp.publicKey, Buffer.from('different'), signature), false);
+          JS

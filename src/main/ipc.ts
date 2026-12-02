@@ -20,7 +20,7 @@ import {
 import { listConfiguredModels, resolvePiDefault } from "./model/pi-config";
 import { getCachedModels, invalidateModelsCache, setCachedModels } from "./model/registry-cache";
 import { applyStatus, onStatusChange } from "./model/model-status";
-import { SettingsStore } from "./settings/store";
+import { SettingsStore, type SettingsStoreModuleLoader } from "./settings/store";
 import { SessionService } from "./session/service";
 import { AgentRuntime } from "./agent/runtime";
 import { resolveBundledExtensionPaths } from "./agent/bundled-extensions";
@@ -54,6 +54,8 @@ export interface IpcHandlerRegistry {
 
 export interface RegisterIpcHandlersDeps {
   codingAgentLoaders?: CodingAgentLoaders;
+  /** Test seam for the ESM-only settings module. */
+  settingsStoreModuleLoader?: SettingsStoreModuleLoader;
   /**
    * Workspace directory resolved from a CLI launch argument (e.g.
    * `pi-desktop .`, see #164), already persisted via
@@ -104,7 +106,7 @@ export function createIpcHandlerRegistry(
   const getWindow = createBridgeWindow(getRealWindow, bridgeEvents);
   const handlers: Record<string, IpcHandlerFn> = {};
 
-  const settingsStore = new SettingsStore();
+  const settingsStore = new SettingsStore(deps.settingsStoreModuleLoader);
   let currentWorkspaceDir = deps.initialWorkspaceDir ?? "";
   const getWorkspaceDir = () => currentWorkspaceDir;
   void settingsStore.getWorkspaceDir().then((dir) => {
