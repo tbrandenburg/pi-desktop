@@ -155,7 +155,7 @@ async function main() {
       if (!arg) throw new Error('"send" requires a message argument');
       const result = await client.evaluate(`
         (async function() {
-          const textarea = document.querySelector('textarea[placeholder="Send a message…"]');
+          const textarea = document.querySelector('textarea[aria-label="Message input"]');
           if (!textarea) return "NO_TEXTAREA";
           const nativeSetter = Object.getOwnPropertyDescriptor(
             window.HTMLTextAreaElement.prototype, "value"
@@ -185,7 +185,7 @@ async function main() {
       while (Date.now() - start < timeoutMs) {
         const state = await client.evaluate(`
           (function() {
-            return document.querySelector('button[title="Stop generation"]') ? "streaming" : "idle";
+            return document.querySelector('.aui-composer-cancel') ? "streaming" : "idle";
           })()
         `);
         if (state === "idle") {
@@ -214,34 +214,32 @@ async function main() {
               el.getBoundingClientRect().height > 0 && getComputedStyle(el).visibility !== "hidden";
             while (Date.now() < deadline) {
               if (document.readyState === "complete" &&
-                  visible(document.querySelector('textarea[placeholder="Send a message…"]')) &&
-                  visible(document.querySelector('button[title="New chat"]')) &&
-                  window.desktopApi) {
-                const [version, workspace, sessions, settings] = await Promise.all([
-                  window.desktopApi.getVersion(),
-                  window.desktopApi.getWorkspace(),
-                  window.desktopApi.listSessions(),
-                  window.desktopApi.getProviderSettings(),
+                  visible(document.querySelector('textarea[aria-label="Message input"]')) &&
+                  visible(document.querySelector('[data-slot="aui_thread-list-new"]')) &&
+                  window.pi) {
+                const [version, workspace, sessions] = await Promise.all([
+                  window.pi.version(),
+                  window.pi.workspace(),
+                  window.pi.client.listThreads(),
                 ]);
                 await document.fonts.ready;
                 await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
                 return {
-                  version, workspace: workspace.dir,
+                  version, workspace,
                   sessionCount: Array.isArray(sessions) ? sessions.length : -1,
-                  hasApiKey: settings.hasApiKey,
                   nodeExposed: typeof window.require !== "undefined" || typeof window.process !== "undefined",
-                  errorBanner: Boolean(document.querySelector('[class*="border-red-500/30"]')),
+                  errorBanner: Boolean(document.querySelector('[role="alert"], .aui-message-error-root')),
                 };
               }
               await new Promise(resolve => setTimeout(resolve, 100));
             }
             throw new Error("Visible composer, new-chat control, or preload API did not appear");
           })()
-        `) as { version: string; workspace: string; sessionCount: number; hasApiKey: boolean; nodeExposed: boolean; errorBanner: boolean };
+        `) as { version: string; workspace: string; sessionCount: number; nodeExposed: boolean; errorBanner: boolean };
         console.log("SMOKE_STATE", JSON.stringify(state));
         if (state.version !== expectedVersion) throw new Error("Packaged app version/real IPC mismatch");
         if (state.workspace !== expectedWorkspace) throw new Error("Workspace IPC did not resolve the isolated directory");
-        if (state.sessionCount !== 0 || state.hasApiKey !== false) throw new Error("Smoke profile is not clean");
+        if (state.sessionCount !== 0) throw new Error("Smoke profile is not clean");
         if (state.nodeExposed || state.errorBanner) throw new Error("Renderer security or startup error");
         console.log("SMOKE_OK");
       } finally {
@@ -274,11 +272,11 @@ async function main() {
       if (!outputPath) throw new Error('"chat" requires an output screenshot path');
       const before = String(await client.evaluate("document.body.innerText"));
       const beforeAssistantCount = Number(
-        await client.evaluate("document.querySelectorAll('div.flex.justify-start').length"),
+        await client.evaluate(`document.querySelectorAll('[data-slot="aui_assistant-message-root"]').length`),
       );
       const sent = await client.evaluate(`
          (async function() {
-           const textarea = document.querySelector('textarea[placeholder="Send a message…"]');
+           const textarea = document.querySelector('textarea[aria-label="Message input"]');
            if (!textarea) return "NO_TEXTAREA";
            const setter = Object.getOwnPropertyDescriptor(window.HTMLTextAreaElement.prototype, "value")?.set;
            if (!setter) return "NO_NATIVE_SETTER";
@@ -295,7 +293,7 @@ async function main() {
          (async function() {
            const deadline = Date.now() + 5000;
            while (Date.now() < deadline) {
-             const textarea = document.querySelector('textarea[placeholder="Send a message…"]');
+             const textarea = document.querySelector('textarea[aria-label="Message input"]');
              if (textarea && textarea.value === "") return true;
              await new Promise((resolve) => setTimeout(resolve, 100));
            }
@@ -309,10 +307,10 @@ async function main() {
       while (Date.now() < deadline) {
         const state = await client.evaluate(`
            (() => ({
-             streaming: Boolean(document.querySelector('button[title="Stop generation"]')),
+             streaming: Boolean(document.querySelector('.aui-composer-cancel')),
              body: document.body.innerText,
-             errors: document.querySelectorAll('[class*="border-red-500/30"]').length,
-            assistantCount: document.querySelectorAll("div.flex.justify-start").length,
+             errors: document.querySelectorAll('[role="alert"], .aui-message-error-root').length,
+            assistantCount: document.querySelectorAll('[data-slot="aui_assistant-message-root"]').length,
            }))()
         `) as { streaming: boolean; body: string; errors: number; assistantCount: number };
         observedStreaming ||= state.streaming;

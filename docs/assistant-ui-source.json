@@ -1,0 +1,219 @@
+{
+  "upstream": {
+    "repository": "assistant-ui/assistant-ui",
+    "commit": "d640d5107d1e12d90047768d2bc6ff6ffbfd0e4b",
+    "packageTag": "@assistant-ui/react-pi@0.0.35"
+  },
+  "files": [
+    {
+      "path": "src/renderer/upstream/LICENSE",
+      "upstreamPath": "LICENSE",
+      "upstreamBlob": "ce2aca011368ed3c3af6ffd8e1d333b5bef08589",
+      "approvedPatches": []
+    },
+    {
+      "path": "src/renderer/upstream/components/assistant-ui/elements/attachment-state.ts",
+      "upstreamPath": "packages/ui/src/components/react/assistant-ui/elements/attachment-state.ts",
+      "upstreamBlob": "ff587708a0ec8b7fdef2b39eb450db9998e1f04e",
+      "approvedPatches": []
+    },
+    {
+      "path": "src/renderer/upstream/components/assistant-ui/elements/attachment.aui.tsx",
+      "upstreamPath": "packages/ui/src/components/react/assistant-ui/elements/attachment.aui.tsx",
+      "upstreamBlob": "d480ad03fa208b4a681cdef84f1836a801819226",
+      "approvedPatches": []
+    },
+    {
+      "path": "src/renderer/upstream/components/assistant-ui/elements/collapsible-root.tsx",
+      "upstreamPath": "packages/ui/src/components/react/assistant-ui/elements/collapsible-root.tsx",
+      "upstreamBlob": "0ffe7b2b7c701c4aff722186d397b42915bb2173",
+      "approvedPatches": []
+    },
+    {
+      "path": "src/renderer/upstream/components/assistant-ui/elements/file.tsx",
+      "upstreamPath": "packages/ui/src/components/react/assistant-ui/elements/file.tsx",
+      "upstreamBlob": "6c8e7a91fbd2c5f7722f507557adc4661f94c437",
+      "approvedPatches": []
+    },
+    {
+      "path": "src/renderer/upstream/components/assistant-ui/elements/follow-up-suggestions.aui.tsx",
+      "upstreamPath": "packages/ui/src/components/react/assistant-ui/elements/follow-up-suggestions.aui.tsx",
+      "upstreamBlob": "38689e74f97e2481631ec7c4c00ce4af9138162e",
+      "approvedPatches": []
+    },
+    {
+      "path": "src/renderer/upstream/components/assistant-ui/elements/image.tsx",
+      "upstreamPath": "packages/ui/src/components/react/assistant-ui/elements/image.tsx",
+      "upstreamBlob": "f2c55d86566546c29fec95f8f9527bc4b41d3a32",
+      "approvedPatches": []
+    },
+    {
+      "path": "src/renderer/upstream/components/assistant-ui/elements/markdown-text.tsx",
+      "upstreamPath": "packages/ui/src/components/react/assistant-ui/elements/markdown-text.tsx",
+      "upstreamBlob": "6c2397a0d700eeafaa62e8fd2f396e21ecde3dab",
+      "approvedPatches": []
+    },
+    {
+      "path": "src/renderer/upstream/components/assistant-ui/elements/media-player.tsx",
+      "upstreamPath": "packages/ui/src/components/react/assistant-ui/elements/media-player.tsx",
+      "upstreamBlob": "0fc755fb6f3c41086fbc45618f04e8823d10c450",
+      "approvedPatches": []
+    },
+    {
+      "path": "src/renderer/upstream/components/assistant-ui/elements/model-selector.tsx",
+      "upstreamPath": "packages/ui/src/components/react/assistant-ui/elements/model-selector.tsx",
+      "upstreamBlob": "8945e089663bc422e2bcb05d74efb69b4866e756",
+      "approvedPatches": []
+    },
+    {
+      "path": "src/renderer/upstream/components/assistant-ui/elements/reasoning.aui.tsx",
+      "upstreamPath": "packages/ui/src/components/react/assistant-ui/elements/reasoning.aui.tsx",
+      "upstreamBlob": "0feeadc53502f25f500ac2a48360998e80f93dfd",
+      "approvedPatches": []
+    },
+    {
+      "path": "src/renderer/upstream/components/assistant-ui/elements/reasoning.tsx",
+      "upstreamPath": "packages/ui/src/components/react/assistant-ui/elements/reasoning.tsx",
+      "upstreamBlob": "de7c9d1a4e4f63ac750665e1b85f06ac959d2418",
+      "approvedPatches": []
+    },
+    {
+      "path": "src/renderer/upstream/components/assistant-ui/elements/surfaces.tsx",
+      "upstreamPath": "packages/ui/src/components/react/assistant-ui/elements/surfaces.tsx",
+      "upstreamBlob": "2e88172482c5b870b7b74fec3008388f77da66aa",
+      "approvedPatches": []
+    },
+    {
+      "path": "src/renderer/upstream/components/assistant-ui/elements/thread-list.aui.tsx",
+      "upstreamPath": "packages/ui/src/components/react/assistant-ui/elements/thread-list.aui.tsx",
+      "upstreamBlob": "d09062e53c12427b7bae3959567ebe3f77fc3b19",
+      "approvedPatches": []
+    },
+    {
+      "path": "src/renderer/upstream/components/assistant-ui/elements/thread.aui.tsx",
+      "upstreamPath": "packages/ui/src/components/react/assistant-ui/elements/thread.aui.tsx",
+      "upstreamBlob": "3fca1bbbf53434623e48d06eb35a8732429896bf",
+      "approvedPatches": []
+    },
+    {
+      "path": "src/renderer/upstream/components/assistant-ui/elements/tool-fallback.aui.tsx",
+      "upstreamPath": "packages/ui/src/components/react/assistant-ui/elements/tool-fallback.aui.tsx",
+      "upstreamBlob": "8fbdb910a6f4f1e2bbd470a3956e260c04ee8e57",
+      "approvedPatches": []
+    },
+    {
+      "path": "src/renderer/upstream/components/assistant-ui/elements/tool-group.aui.tsx",
+      "upstreamPath": "packages/ui/src/components/react/assistant-ui/elements/tool-group.aui.tsx",
+      "upstreamBlob": "8ae8a2307d36cf9784e8b67da90e69b79f16bed3",
+      "approvedPatches": []
+    },
+    {
+      "path": "src/renderer/upstream/components/assistant-ui/elements/tooltip-icon-button.tsx",
+      "upstreamPath": "packages/ui/src/components/react/assistant-ui/elements/tooltip-icon-button.tsx",
+      "upstreamBlob": "81eeeb868d43b81413c7693c0ed86966dc97eded",
+      "approvedPatches": []
+    },
+    {
+      "path": "src/renderer/upstream/components/assistant-ui/utils/href.ts",
+      "upstreamPath": "packages/ui/src/components/react/assistant-ui/utils/href.ts",
+      "upstreamBlob": "6d794c54da0ff8102f8e600a6073732792d78c3b",
+      "approvedPatches": []
+    },
+    {
+      "path": "src/renderer/upstream/components/assistant-ui/utils/model-selection.ts",
+      "upstreamPath": "packages/ui/src/components/react/assistant-ui/utils/model-selection.ts",
+      "upstreamBlob": "3c4223c4a4fc3eba0bfee2637ffe253792e73bd7",
+      "approvedPatches": []
+    },
+    {
+      "path": "src/renderer/upstream/components/assistant-ui/utils/useIsomorphicLayoutEffect.ts",
+      "upstreamPath": "packages/ui/src/components/react/assistant-ui/utils/useIsomorphicLayoutEffect.ts",
+      "upstreamBlob": "1ede6222ff671289cca3605a302eb39c6e732b76",
+      "approvedPatches": []
+    },
+    {
+      "path": "src/renderer/upstream/components/ui/avatar.tsx",
+      "upstreamPath": "packages/ui/src/components/react/ui/base/avatar.tsx",
+      "upstreamBlob": "3ce91b0554dfbbc6afc7c23403981cf43cbfa29f",
+      "approvedPatches": []
+    },
+    {
+      "path": "src/renderer/upstream/components/ui/button.tsx",
+      "upstreamPath": "packages/ui/src/components/react/ui/base/button.tsx",
+      "upstreamBlob": "1e2ca6af3d043385bf9c0c40dbc990dac7b6ccf0",
+      "approvedPatches": []
+    },
+    {
+      "path": "src/renderer/upstream/components/ui/collapsible.tsx",
+      "upstreamPath": "packages/ui/src/components/react/ui/base/collapsible.tsx",
+      "upstreamBlob": "2e441909b2566f9745724dc2a164b856cbe348c8",
+      "approvedPatches": []
+    },
+    {
+      "path": "src/renderer/upstream/components/ui/command.tsx",
+      "upstreamPath": "packages/ui/src/components/react/ui/base/command.tsx",
+      "upstreamBlob": "9d1df1eebdf9dff8887936927bb0680987fdc8f3",
+      "approvedPatches": []
+    },
+    {
+      "path": "src/renderer/upstream/components/ui/dialog.tsx",
+      "upstreamPath": "packages/ui/src/components/react/ui/base/dialog.tsx",
+      "upstreamBlob": "9da85dfd3f3f7101c15771371bb11c9011b5bb97",
+      "approvedPatches": []
+    },
+    {
+      "path": "src/renderer/upstream/components/ui/input.tsx",
+      "upstreamPath": "packages/ui/src/components/react/ui/base/input.tsx",
+      "upstreamBlob": "69cde3984fe6998934edc1ab4bb1381e7ae7ed4f",
+      "approvedPatches": []
+    },
+    {
+      "path": "src/renderer/upstream/components/ui/popover.tsx",
+      "upstreamPath": "packages/ui/src/components/react/ui/base/popover.tsx",
+      "upstreamBlob": "d6c62db5fa4ba213a81fbaa745e5a59c3811db1c",
+      "approvedPatches": []
+    },
+    {
+      "path": "src/renderer/upstream/components/ui/skeleton.tsx",
+      "upstreamPath": "packages/ui/src/components/react/ui/base/skeleton.tsx",
+      "upstreamBlob": "42e237bfe504e2b6ec10231a108caa301349b8d9",
+      "approvedPatches": []
+    },
+    {
+      "path": "src/renderer/upstream/components/ui/textarea.tsx",
+      "upstreamPath": "packages/ui/src/components/react/ui/base/textarea.tsx",
+      "upstreamBlob": "252c5bcef1282f30ccc92998eff430800cab0667",
+      "approvedPatches": []
+    },
+    {
+      "path": "src/renderer/upstream/components/ui/tooltip.tsx",
+      "upstreamPath": "packages/ui/src/components/react/ui/base/tooltip.tsx",
+      "upstreamBlob": "df96e24919caa9cc30e05d211519db55ae0bfa0d",
+      "approvedPatches": []
+    },
+    {
+      "path": "src/renderer/upstream/globals.css",
+      "upstreamPath": "templates/minimal/app/globals.css",
+      "upstreamBlob": "b091db4833ea1618ce68eb1740201be2587636cd",
+      "approvedPatches": []
+    },
+    {
+      "path": "src/renderer/upstream/hooks/use-attachment-src.ts",
+      "upstreamPath": "packages/ui/src/hooks/use-attachment-src.ts",
+      "upstreamBlob": "82b64ec34cfae7c29ae667671eb3b42454c4ff56",
+      "approvedPatches": []
+    },
+    {
+      "path": "src/renderer/upstream/hooks/use-copy-to-clipboard.ts",
+      "upstreamPath": "packages/ui/src/hooks/use-copy-to-clipboard.ts",
+      "upstreamBlob": "d607b48359ce70e0d7033b417e421f797cbfb042",
+      "approvedPatches": []
+    },
+    {
+      "path": "src/renderer/upstream/lib/utils.ts",
+      "upstreamPath": "packages/ui/src/lib/utils.ts",
+      "upstreamBlob": "fe0d16987935134462183adc79bc673e421b8df4",
+      "approvedPatches": []
+    }
+  ]
+}

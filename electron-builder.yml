@@ -13,34 +13,13 @@ files:
   - "!dist-main/**/test-support/**"
   - package.json
 
-# pi-desktop's own first-party pi extensions (issue #192, epic #190):
-# every `extensions/*` workspace package's *built* output is shipped as a
-# plain (non-asar) resource directory, discovered at runtime via
-# `process.resourcesPath/pi-extensions/*` (see
-# `src/main/agent/bundled-extensions.ts`). Reinstates and generalizes the
-# `resources/pi-packages` mechanism ADR 0001 §3.5 proved and issue #132
-# removed -- a directory of many packages instead of one hardcoded path.
-#
-# The filter is required: without it, `.ts` sources and `*.test.js` would
-# ship inside the signed binary -- the same leak class the
-# `!dist-main/**/*.test.js` negations above already guard against.
+# Standalone Pi extensions are no longer bundled or activated by the desktop.
+# Preserve the license for copied upstream assistant-ui registry components.
 extraResources:
-  - from: extensions
-    to: pi-extensions
-    filter:
-      - "*/package.json"
-      - "*/dist/**"
-      - "*/README.md"
-      - "!*/dist/**/*.ts"
-      - "!*/dist/**/*.test.js"
+  - from: src/renderer/upstream/LICENSE
+    to: licenses/assistant-ui-LICENSE
 
 asar: true
-# @earendil-works/pi-ai is ESM-only and loaded via a genuine dynamic
-# import() (see the `nativeDynamicImport` comment in chat-service.ts for why
-# it's constructed via `new Function(...)` instead of a literal `import()`
-# expression -- tsc's CommonJS output would otherwise silently downlevel it
-# to a require(), which can never load an ESM module and only fails in the
-# compiled/packaged app, never in plain-TS unit tests).
 
 # `make publish` (see Makefile) always creates the GitHub release as a
 # normal, published release via `gh release create` -- never a draft.

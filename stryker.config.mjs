@@ -7,30 +7,9 @@ export default {
   packageManager: "npm",
   testRunner: "vitest",
   plugins: ["@stryker-mutator/vitest-runner"],
-  // src/main/index.ts and src/main/windows.ts are intentionally excluded:
-  // thin Electron bootstrap/window-construction glue (app.whenReady/app.on
-  // wiring, BrowserWindow constructor) with no real branching logic to
-  // mutate. Per AGENTS.md lessons #16/#17, this is validated via real
-  // packaged-app CDP verification (scripts/cdp-drive.ts), not unit tests -
-  // unit-testing it would require mocking Electron's app/BrowserWindow APIs
-  // wholesale just to hit a coverage number (see issue #70).
-  // src/main/agent/test-support/real-coding-agent-loaders.ts is intentionally
-  // excluded: a test-support re-export helper that
-  // trivially forwards real @earendil-works/pi-coding-agent symbols via a
-  // normal static import, with no independent branching logic of its own to
-  // mutate. Testing it would mean mocking @earendil-works/pi-coding-agent
-  // just to assert the wrapper calls through, which defeats its whole
-  // purpose - letting tests exercise the REAL, unmocked library. Its real
-  // branching logic lives in, and is tested via, the code that consumes
-  // CodingAgentLoaders (see issue #269).
-  mutate: [
-    "src/**/*.ts",
-    "src/**/*.tsx",
-    "!src/**/*.test.*",
-    "!src/main/index.ts",
-    "!src/main/windows.ts",
-    "!src/main/agent/test-support/real-coding-agent-loaders.ts",
-  ],
+  // Electron bootstrap is covered by the real packaged CDP smoke; the
+  // authorization module remains a mutation target. Upstream code is unmodified.
+  mutate: ["src/**/*.ts", "src/**/*.tsx", "src/**/*.mts", "src/**/*.cts", "!src/**/*.test.*", "!src/renderer/upstream/**", "!src/main/index.mts"],
   coverageAnalysis: "perTest",
   reporters: ["clear-text", "progress", "html", "json"],
   thresholds: {
