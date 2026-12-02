@@ -38,6 +38,12 @@
 // content, so patching files on disk alone would leave `npm audit` still
 // reporting the old vulnerable versions even though the real code is safe.
 //
+// November 2026 audit refresh: pi-coding-agent@0.84.1 still pins undici
+// 8.9.0. The scoped override records the desired resolution, while this
+// fallback keeps the installed nested copy aligned with the lockfile if
+// npm's nested override fails to materialize. The November audit also
+// requires brace-expansion >=5.0.12. Leave jsdom's undici alone.
+//
 // See tracking issue: https://github.com/tbrandenburg/pi-desktop/issues/99
 // Remove this once @earendil-works/pi-coding-agent publishes a release with
 // undici/minimatch bumped past these versions (their main branch already
@@ -86,7 +92,7 @@ const patches = [
     lockKey:
       "node_modules/@earendil-works/pi-coding-agent/node_modules/undici",
     name: "undici",
-    version: "8.9.0",
+    version: "8.12.2",
   },
   {
     nestedPath: join(
@@ -100,7 +106,7 @@ const patches = [
     lockKey:
       "node_modules/@earendil-works/pi-coding-agent/node_modules/brace-expansion",
     name: "brace-expansion",
-    version: "5.0.9",
+    version: "5.0.12",
   },
 ];
 
