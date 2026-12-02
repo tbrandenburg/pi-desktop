@@ -75,18 +75,21 @@ function Message() {
 }
 function ModelPicker({ reportError }: { reportError: (error: string) => void }) {
   const session = usePiSession();
+  // The draft has synthetic metadata, not a persisted Pi thread ID.
+  // Use the same external/remote ID selection as the upstream Pi runtime.
+  const threadId = useAuiState((s) => s.threadListItem.externalId ?? s.threadListItem.remoteId);
   const { setModel, status } = usePiRuntimeExtras();
   const [models, setModels] = useState<PiModelInfo[]>([]);
   useEffect(() => {
     let active = true;
-    void client.getAvailableModels(session?.id ? { threadId: session.id } : undefined)
+    void client.getAvailableModels(threadId ? { threadId } : undefined)
       .then((items) => { if (active) setModels(items); })
       .catch((e) => { if (active) reportError(String(e)); });
     return () => { active = false; };
-  }, [session?.id, reportError]);
+  }, [threadId, reportError]);
   const selected = session?.config?.provider && session.config.modelId
     ? JSON.stringify([session.config.provider, session.config.modelId]) : "";
-  return <select aria-label="Model" value={selected} disabled={!session || status === "running"}
+  return <select aria-label="Model" value={selected} disabled={status === "running"}
     onChange={(event) => {
       const model = models.find((m) => JSON.stringify([m.provider, m.modelId]) === event.target.value);
       if (model) void setModel({ provider: model.provider, modelId: model.modelId }).catch((e) => reportError(String(e)));

@@ -85,6 +85,8 @@ jobs:
           grep -Fq 'New chat' smoke-artifacts/smoke.log
           grep -Fq "$PI_POC_WORKSPACE" smoke-artifacts/smoke.log
           ! grep -Fq 'Other workspace must not appear' smoke-artifacts/smoke.log
+          ! grep -Eq '^Error:|Thread not in selected workspace' smoke-artifacts/smoke.log
+          ! grep -Fq "Error occurred in handler" smoke-artifacts/electron.log
           test -s smoke-artifacts/startup.png
       - name: Upload proof evidence
         if: always()
