@@ -19,6 +19,7 @@
  *   tsx scripts/cdp-drive.ts <port> send "Who were the ancient Greeks?"
  *   tsx scripts/cdp-drive.ts <port> wait-idle [timeoutMs=60000]
  *   tsx scripts/cdp-drive.ts <port> screenshot <output.png>
+ *   tsx scripts/cdp-drive.ts <port> smoke <output.png> <version> <workspace>
  *   tsx scripts/cdp-drive.ts <port> chat "Reply with exactly PONG" <output.png>
  *
  * `text` dumps `document.body.innerText` (cheap way to confirm state without
@@ -49,7 +50,7 @@
  */
 import WebSocket from "ws";
 
-type Action = "ready" | "text" | "send" | "wait-idle" | "screenshot" | "chat";
+type Action = "ready" | "text" | "send" | "wait-idle" | "screenshot" | "chat" | "smoke";
 
 interface JsonRpcResponse {
   id?: number;
@@ -137,7 +138,7 @@ async function main() {
   const port = Number(portArg);
   if (!port || !action) {
     console.error(
-      "Usage: tsx scripts/cdp-drive.ts <port> <ready|text|send|wait-idle|screenshot|chat> [arg] [output.png]",
+      "Usage: tsx scripts/cdp-drive.ts <port> <ready|text|send|wait-idle|screenshot|chat|smoke> [arg] [output.png/version] [workspace]",
     );
     process.exit(1);
   }
@@ -195,6 +196,62 @@ async function main() {
       }
       if (!idle) throw new Error(`Generation did not become idle within ${timeoutMs}ms`);
       console.log("IDLE");
+    } else if (action === "smoke") {
+      const expectedVersion = process.argv[5];
+      const expectedWorkspace = process.argv[6];
+      if (!arg || !expectedVersion || !expectedWorkspace) {
+        throw new Error('"smoke" requires screenshot path, expected version, and workspace');
+      }
+
+      // CDP readiness alone can be a blank or half-loaded renderer. Wait for
+      // visible UI, then make real, read-only IPC calls. A fake browser bridge
+      // returns a different version/workspace and must not pass this test.
+      try {
+        const state = await client.evaluate(`
+          (async () => {
+            const deadline = Date.now() + 30000;
+            const visible = (el) => !!el && el.getBoundingClientRect().width > 0 &&
+              el.getBoundingClientRect().height > 0 && getComputedStyle(el).visibility !== "hidden";
+            while (Date.now() < deadline) {
+              if (document.readyState === "complete" &&
+                  visible(document.querySelector('textarea[placeholder="Send a message…"]')) &&
+                  visible(document.querySelector('button[title="New chat"]')) &&
+                  window.desktopApi) {
+                const [version, workspace, sessions, settings] = await Promise.all([
+                  window.desktopApi.getVersion(),
+                  window.desktopApi.getWorkspace(),
+                  window.desktopApi.listSessions(),
+                  window.desktopApi.getProviderSettings(),
+                ]);
+                await document.fonts.ready;
+                await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+                return {
+                  version, workspace: workspace.dir,
+                  sessionCount: Array.isArray(sessions) ? sessions.length : -1,
+                  hasApiKey: settings.hasApiKey,
+                  nodeExposed: typeof window.require !== "undefined" || typeof window.process !== "undefined",
+                  errorBanner: Boolean(document.querySelector('[class*="border-red-500/30"]')),
+                };
+              }
+              await new Promise(resolve => setTimeout(resolve, 100));
+            }
+            throw new Error("Visible composer, new-chat control, or preload API did not appear");
+          })()
+        `) as { version: string; workspace: string; sessionCount: number; hasApiKey: boolean; nodeExposed: boolean; errorBanner: boolean };
+        console.log("SMOKE_STATE", JSON.stringify(state));
+        if (state.version !== expectedVersion) throw new Error("Packaged app version/real IPC mismatch");
+        if (state.workspace !== expectedWorkspace) throw new Error("Workspace IPC did not resolve the isolated directory");
+        if (state.sessionCount !== 0 || state.hasApiKey !== false) throw new Error("Smoke profile is not clean");
+        if (state.nodeExposed || state.errorBanner) throw new Error("Renderer security or startup error");
+        console.log("SMOKE_OK");
+      } finally {
+        // Preserve the actual rendered page even if a behavioral check fails.
+        const res = (await client.send("Page.captureScreenshot", { format: "png" })) as { data?: string };
+        if (!res.data) throw new Error("CDP did not return screenshot data");
+        const { writeFileSync } = await import("node:fs");
+        writeFileSync(arg, Buffer.from(res.data, "base64"));
+        console.log(`SCREENSHOT ${arg}`);
+      }
     } else if (action === "screenshot") {
       await client.evaluate(`
         (function() {

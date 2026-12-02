@@ -309,3 +309,7 @@ The detailed incident records that motivated these rules are archived here:
 
 These archives retain historical evidence and reproduction details; this file is
 the concise operational reference.
+
+## CI visual smoke evidence
+
+The `packaged-ui-smoke` job in `.github/workflows/ci.yml` runs on PRs and main pushes, independently of unit tests. It launches the unpacked Linux production app under Xvfb with a disposable HOME, Pi agent directory, workspace and Electron profile; it does not use a model key or live chat. `scripts/cdp-drive.ts smoke` verifies visible composer/new-chat controls, real version/workspace IPC, a clean session/profile and absence of Node globals, then captures `startup.png` (even on assertion failure when a window exists). Download the run's `packaged-ui-smoke-*` artifact for the screenshot, Electron log, smoke log and build identity. A green startup smoke is not a real-provider chat test or a pixel-perfect visual regression test. Keep the CDP/IPC assertions and screenshot useful when changing the UI; prefer updating semantic selectors over introducing another framework. Never include a real user profile or provider key in screenshots or artifacts.
