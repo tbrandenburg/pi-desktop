@@ -21,7 +21,7 @@ function writeFixturePackage(dir: string, markerName: string): string {
   fs.writeFileSync(
     path.join(dir, "extension.js"),
     `module.exports = function (pi) {
-      pi.registerCommand("${markerName}", { description: "marker command" }, async () => {});
+      pi.registerCommand("${markerName}", { description: "marker command", handler: async () => {} });
     };`,
   );
   return dir;
@@ -217,6 +217,7 @@ describe("PackageService (real DefaultPackageManager + real shared agentDir, thr
       for (const extension of extensionsResult.extensions) {
         for (const [name] of extension.commands) commandNames.push(name);
       }
+      expect(extensionsResult.errors).toEqual([]);
       expect(commandNames).toContain(markerName);
     } finally {
       fs.rmSync(cwd, { recursive: true, force: true });
