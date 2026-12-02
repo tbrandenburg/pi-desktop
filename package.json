@@ -42,7 +42,9 @@
     "@emnapi/wasi-threads": "1.2.3",
     "@earendil-works/pi-coding-agent": {
       "undici": "8.12.2",
-      "cross-spawn": "7.1.2"
+      "cross-spawn": "7.1.2",
+      "glob": "14.0.6",
+      "minimatch": "11.0.8"
     }
   },
   "dependencies": {

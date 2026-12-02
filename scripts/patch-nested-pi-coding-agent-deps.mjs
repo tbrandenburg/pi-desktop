@@ -53,6 +53,8 @@
 // Remove this once @earendil-works/pi-coding-agent publishes a release with
 // undici/minimatch/cross-spawn bumped past these versions.
 import { execFileSync } from "node:child_process";
+import { createRequire } from "node:module";
+import assert from "node:assert/strict";
 
 // On Windows, `npm` resolves to the `npm.cmd` shim. Node's own docs are
 // explicit that spawning a `.cmd`/`.bat` file requires `shell: true` --
@@ -174,3 +176,35 @@ if (lockChanged && lock) {
   console.log("patch-nested-pi-coding-agent-deps: package-lock.json updated.");
 }
 
+// Unlike the older same-major tarball patches above, the glob/minimatch
+// security upgrades change the dependency graph. Never replace those
+// packages in place: npm must materialize the complete new graph.
+const agentManifest = join(repoRoot, "node_modules", "@earendil-works", "pi-coding-agent", "package.json");
+if (existsSync(agentManifest)) {
+  const agentRequire = createRequire(agentManifest);
+  const scope = "node_modules/@earendil-works/pi-coding-agent/node_modules/";
+  function verifyResolvedVersion(from, name, lockKey) {
+    const manifest = from.resolve(name + "/package.json");
+    const actual = JSON.parse(readFileSync(manifest, "utf8")).version;
+    const expected = lock?.packages?.[lockKey]?.version;
+    assert.ok(expected, "Missing lockfile entry for " + name);
+    assert.equal(actual, expected, "Installed dependency differs from lockfile: " + name);
+    return createRequire(manifest);
+  }
+
+  const globRequire = verifyResolvedVersion(agentRequire, "glob", scope + "glob");
+  const minimatchRequire = verifyResolvedVersion(agentRequire, "minimatch", scope + "minimatch");
+  verifyResolvedVersion(globRequire, "minimatch", scope + "minimatch");
+  verifyResolvedVersion(globRequire, "path-scurry", scope + "path-scurry");
+  verifyResolvedVersion(minimatchRequire, "@isaacs/nonrecursive-glob-match", scope + "@isaacs/nonrecursive-glob-match");
+  verifyResolvedVersion(minimatchRequire, "brace-expansion", scope + "brace-expansion");
+
+  // Smoke-test the APIs actually imported by pi-coding-agent's package manager.
+  const { globSync } = agentRequire("glob");
+  const { minimatch } = agentRequire("minimatch");
+  assert.deepEqual(globSync("package.json", { cwd: repoRoot }), ["package.json"]);
+  assert.deepEqual(globSync("package.json/__not_a_file__", { cwd: repoRoot }), []);
+  assert.equal(minimatch("extensions/pi-llm7/package.json", "extensions/*/package.json"), true);
+  assert.equal(minimatch("src/main/package.json", "extensions/*/package.json"), false);
+  console.log("patch-nested-pi-coding-agent-deps: verified glob/minimatch dependency graph and API smoke tests.");
+}
