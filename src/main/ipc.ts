@@ -26,7 +26,6 @@ import { AgentRuntime } from "./agent/runtime";
 import { resolveBundledExtensionPaths } from "./agent/bundled-extensions";
 import { IpcUIContextBridge } from "./agent/ui-context";
 import { PackageService } from "./packages/service";
-import type { AgentCoreLoaders } from "./agent/core";
 import type { CodingAgentLoaders } from "./agent/coding-agent-loaders";
 import { BridgeEvents, createBridgeWindow, type BridgeWindowLike } from "./web-bridge/events";
 
@@ -54,7 +53,6 @@ export interface IpcHandlerRegistry {
 }
 
 export interface RegisterIpcHandlersDeps {
-  agentCoreLoaders?: AgentCoreLoaders;
   codingAgentLoaders?: CodingAgentLoaders;
   /**
    * Workspace directory resolved from a CLI launch argument (e.g.
@@ -113,7 +111,7 @@ export function createIpcHandlerRegistry(
     currentWorkspaceDir = dir;
   });
 
-  const sessionService = new SessionService(getWorkspaceDir, deps.agentCoreLoaders, deps.codingAgentLoaders);
+  const sessionService = new SessionService(getWorkspaceDir, deps.codingAgentLoaders);
 
   // Issue #179 part C: last-known-full `model:list` result (post-`applyStatus`
   // reordering/defaulting, pre-this-module's-own-`applyStatus` re-apply),

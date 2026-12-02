@@ -5,7 +5,6 @@ import path from "node:path";
 import { SessionService } from "./service";
 import { AgentRuntime } from "../agent/runtime";
 import { realCodingAgentLoaders } from "../agent/test-support/real-coding-agent-loaders";
-import { realAgentCoreLoaders } from "../agent/test-support/real-agent-core-loaders";
 import { buildFakeModelRuntime, FAKE_PROVIDER_ID } from "../agent/test-support/fake-model-runtime";
 import type { ChatEvent, StartChatRequest } from "../../shared/events";
 
@@ -81,8 +80,8 @@ describe("AgentRuntime and SessionService agree on session-directory encoding (i
       expect(eventsA.at(-1)).toEqual({ type: "completed", requestId: "req-1" });
       expect(eventsB.at(-1)).toEqual({ type: "completed", requestId: "req-1" });
 
-      const serviceA = new SessionService(() => cwdA, realAgentCoreLoaders, realCodingAgentLoaders);
-      const serviceB = new SessionService(() => cwdB, realAgentCoreLoaders, realCodingAgentLoaders);
+      const serviceA = new SessionService(() => cwdA, realCodingAgentLoaders);
+      const serviceB = new SessionService(() => cwdB, realCodingAgentLoaders);
 
       const summariesA = await serviceA.list();
       const summariesB = await serviceB.list();
@@ -121,7 +120,7 @@ describe("AgentRuntime and SessionService agree on session-directory encoding (i
       expect(brokenList).toHaveLength(0);
 
       // Meanwhile the real, correctly-aligned SessionService still finds it.
-      const service = new SessionService(() => cwd, realAgentCoreLoaders, realCodingAgentLoaders);
+      const service = new SessionService(() => cwd, realCodingAgentLoaders);
       const summaries = await service.list();
       expect(summaries).toHaveLength(1);
       expect(summaries[0].id).toBe("conv-should-be-invisible");

@@ -1,5 +1,4 @@
 import fs from "node:fs/promises";
-import type { AgentCoreLoaders } from "../agent/core";
 import { loadCodingAgent, type CodingAgentLoaders } from "../agent/coding-agent-loaders";
 import { projectSessionRecord, projectSessionSummary } from "./projection";
 import type { SessionRecord, SessionSummary } from "../../shared/events";
@@ -23,7 +22,6 @@ import type { SessionRecord, SessionSummary } from "../../shared/events";
 export class SessionService {
   constructor(
     private readonly getWorkspaceDir: () => string,
-    _agentCoreLoaders: AgentCoreLoaders = {},
     private readonly codingAgentLoaders: CodingAgentLoaders = {},
   ) {}
 

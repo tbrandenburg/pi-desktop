@@ -1,0 +1,47 @@
+# Temporary diagnostic workflow for this draft migration only.
+# Remove this workflow once the generated lockfile is committed.
+name: Pi migration bootstrap
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+permissions:
+  contents: read
+jobs:
+  resolve-and-diagnose:
+    if: github.head_ref == 'chore/pi-1.7-lockstep' && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: '.nvmrc'
+      - run: npm install --package-lock-only --ignore-scripts --no-audit --no-fund
+      - name: Export generated lockfile
+        run: |
+          node --input-type=module <<'JS'
+          import fs from 'node:fs';
+          import crypto from 'node:crypto';
+          const data = fs.readFileSync('package-lock.json');
+          const encoded = data.toString('base64');
+          console.log('PI_LOCK_SHA256 ' + crypto.createHash('sha256').update(data).digest('hex'));
+          console.log('PI_LOCK_COUNT ' + Math.ceil(encoded.length / 2048));
+          for (let i = 0; i < encoded.length; i += 2048) {
+            console.log('PI_LOCK_PART ' + (i / 2048) + ' ' + encoded.slice(i, i + 2048));
+          }
+          JS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pi-1.7-package-lock
+          path: package-lock.json
+          retention-days: 7
+      - run: npm ci
+        id: clean-install
+      - run: npm run check:pi-lockstep
+        if: steps.clean-install.outcome == 'success'
+      - run: make audit
+        if: steps.clean-install.outcome == 'success'
+      - run: npm run check
+        if: ${{ !cancelled() && steps.clean-install.outcome == 'success' }}

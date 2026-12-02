@@ -15,7 +15,7 @@
 // must keep their loaders as injectable dependencies and have tests inject a
 // fixture that imports the real package the normal (static) way instead of
 // calling this function directly. See `models.ts`'s `ModelsLoaders` and
-// `agent-core.ts`'s `AgentCoreLoaders` for the established pattern.
+// `agent/coding-agent-loaders.ts`'s `CodingAgentLoaders` for the established pattern.
 export const nativeDynamicImport: (specifier: string) => Promise<unknown> = new Function(
   "specifier",
   "return import(specifier);",
