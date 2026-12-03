@@ -59,6 +59,16 @@ try {
     await delay(100);
   }
   assert(visible, "Persisted user message did not render after selecting thread");
+  const models = await evaluate(`(async () => {
+    const client = window.pi.client;
+    const thread = await client.createThread();
+    try {
+      return (await client.getAvailableModels({ threadId: thread.metadata.id })).map(model => model.provider);
+    } finally { await client.deleteThread(thread.metadata.id); }
+  })()`);
+  assert(models.includes("global-trust-proof"), "Global Pi extension must load");
+  assert(!models.includes("project-trust-proof"), "Saved Pi trust denial must gate project extension");
+  console.log("PROJECT_TRUST_OK: global extension loaded; denied project extension not loaded.");
   console.log("PACKAGED_PROBE_OK: real IPC, saved message rendered, no Node globals, foreign thread and workspace requests rejected.");
 } finally {
   ws.close();

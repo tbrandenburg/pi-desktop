@@ -3,7 +3,9 @@ import { realpath, stat } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { createPiNodeClient, getPiThreadSupervisor } from "@assistant-ui/react-pi/node";
+import { getAgentDir, SettingsManager } from "@earendil-works/pi-coding-agent";
 import { z } from "zod";
+import { resolveWorkspaceTrust } from "./project-trust.mjs";
 import { createWorkspaceHandlers } from "./workspace-client.mjs";
 
 async function selectWorkspace() {
@@ -28,8 +30,24 @@ void app.whenReady().then(async () => {
 });
 
 async function start(workspace: string) {
-  const agentDir = process.env.PI_CODING_AGENT_DIR;
-  const pi = createPiNodeClient({ workspacePath: workspace, ...(agentDir ? { agentDir } : {}) });
+  const agentDir = getAgentDir();
+  const projectTrusted = await resolveWorkspaceTrust(workspace, agentDir, async () => {
+    const { response } = await dialog.showMessageBox({
+      type: "warning", title: "Trust workspace?",
+      message: "Allow project-local Pi resources?",
+      detail: workspace + "\n\nTrust allows Pi to load project settings, install configured packages and execute local extensions with your OS permissions. Only trust folders you know.",
+      buttons: ["Trust workspace", "Do not trust"], defaultId: 1, cancelId: 1,
+    });
+    return response === 0;
+  });
+  const pi = createPiNodeClient({
+    workspacePath: workspace, agentDir,
+    configureSession: ({ cwd }) => ({
+      settingsManager: SettingsManager.create(cwd, agentDir, {
+        projectTrusted: cwd === workspace && projectTrusted,
+      }),
+    }),
+  });
   const here = dirname(fileURLToPath(import.meta.url));
   const entry = join(here, "../../dist-renderer/index.html");
   const win = new BrowserWindow({

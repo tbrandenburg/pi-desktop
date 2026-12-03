@@ -12,6 +12,7 @@
 
 - Main process alone imports Pi Node APIs. Renderer imports only the browser-safe assistant-ui entry point; preload exposes named methods only. Keep `contextIsolation: true`, `sandbox: true`, `nodeIntegration: false`, restrictive CSP, sender/frame checks, denied arbitrary navigation and permissions.
 - Validate all IPC inputs. The upstream supervisor can look up session IDs across workspaces. Authorize every ID against the selected canonical workspace and check the returned metadata; do not weaken this boundary. Do not equate it with an OS filesystem sandbox.
+- Use Pi's native ProjectTrustStore and global defaultProjectTrust policy before opening SDK sessions. A native, deny-by-default trust dialog handles unknown folders with protected project resources. Never treat workspace selection as permission to execute project extensions; do not add a separate trust store. Project trust is not a filesystem sandbox.
 - Pi's extension UI requests are explicit approvals/questions; do not claim all native tool execution is universally approval-gated.
 - Never expose auth material or real user session data through renderer, screenshots, logs or test artifacts. Use existing Pi auth; no desktop key store.
 - Keep main ESM and preload sandbox-compatible CommonJS. Never top-level-await Electron's ready event; it deadlocks startup. Do not automatically disable Chromium's sandbox in developer or installed launchers; only the isolated CI/test launch may opt out. Build with the Node version in `.nvmrc`; preserve the package engine floor and exact Pi lockstep pins.
