@@ -6,7 +6,7 @@ SHELL := /bin/bash
 # even within the same `make` invocation (e.g. `make release-patch`).
 VERSION = $(shell node -p "require('./package.json').version")
 
-.PHONY: help install run stop test lint check audit build build-renderer build-main clean \
+.PHONY: assistant-ui-drift-check assistant-ui-upstream-check help install run stop test lint check audit build build-renderer build-main clean \
         dist dist-linux dist-win dist-mac pack \
         run-bundled run-linux run-win run-mac \
         e2e-packaged e2e-stop \
@@ -95,6 +95,7 @@ test:
 ## Type-check code (renderer + main); runs oxlint; also warns on source files
 ## over 500 LOC and on test files that exceed 500 LOC or a 2:1 test:source LOC ratio
 lint:
+	npm run assistant-ui:drift-check
 	npm run check
 	npm run lint:oxlint
 	npm run check:pi-lockstep
@@ -383,3 +384,11 @@ publish:
 release-patch: version-patch release publish
 release-minor: version-minor release publish
 release-major: version-major release publish
+
+# Verify copied components without network access or source changes.
+assistant-ui-drift-check:
+	npm run assistant-ui:drift-check
+
+# Compare the reviewed blob inventory with the latest stable release.
+assistant-ui-upstream-check:
+	npm run assistant-ui:upstream-check

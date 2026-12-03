@@ -2,7 +2,8 @@
   "upstream": {
     "repository": "assistant-ui/assistant-ui",
     "commit": "d640d5107d1e12d90047768d2bc6ff6ffbfd0e4b",
-    "packageTag": "@assistant-ui/react-pi@0.0.35"
+    "packageTag": "@assistant-ui/react-pi@0.0.35",
+    "reactTag": "@assistant-ui/react@0.15.38"
   },
   "files": [
     {
@@ -141,12 +142,6 @@
       "path": "src/renderer/upstream/components/ui/button.tsx",
       "upstreamPath": "packages/ui/src/components/react/ui/base/button.tsx",
       "upstreamBlob": "1e2ca6af3d043385bf9c0c40dbc990dac7b6ccf0",
-      "approvedPatches": []
-    },
-    {
-      "path": "src/renderer/upstream/components/ui/collapsible.tsx",
-      "upstreamPath": "packages/ui/src/components/react/ui/base/collapsible.tsx",
-      "upstreamBlob": "2e441909b2566f9745724dc2a164b856cbe348c8",
       "approvedPatches": []
     },
     {

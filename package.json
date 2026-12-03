@@ -32,7 +32,9 @@
     "check:test-ratio": "bash scripts/check-test-ratio.sh",
     "check:pi-lockstep": "node scripts/check-pi-lockstep.mjs",
     "test:mutation": "stryker run",
-    "probe": "node scripts/adapter-probe.mjs"
+    "probe": "node scripts/adapter-probe.mjs",
+    "assistant-ui:drift-check": "node scripts/assistant-ui-drift.mjs",
+    "assistant-ui:upstream-check": "node scripts/assistant-ui-drift.mjs --upstream"
   },
   "overrides": {
     "@emnapi/core": "1.11.3",

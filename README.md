@@ -26,7 +26,7 @@ Pi SDK (auth, models, extensions, tools, sessions)
 
 No local HTTP server, browser fallback, custom event projection, renderer chat store, or desktop credential manager. No Next.js, Bun, Assistant Cloud or multi-agent layer.
 
-The published assistant-ui/Pi versions are pinned in `package.json`; registry components under `src/renderer/upstream` are verbatim from the matching upstream commit, documented in `docs/assistant-ui-source.json` with their MIT license. Keep host-specific wiring outside those files. This is the same integration pattern used by [Agentilogue](https://github.com/tbrandenburg/agentilogue), without importing its application.
+The published assistant-ui/Pi versions are pinned in `package.json`; registry components under `src/renderer/upstream` are verbatim from the matching upstream commit, documented in `docs/assistant-ui-source.json` with their MIT license. Keep host-specific wiring outside those files. The offline copied-source and released-upstream CI checks are documented in [assistant-ui upgrades](docs/assistant-ui-upgrades.md). This is the same integration pattern used by [Agentilogue](https://github.com/tbrandenburg/agentilogue), without importing its application.
 
 The standalone `extensions/*` packages remain separately usable Pi extensions, not bundled or enabled automatically by Pi Desktop.
 

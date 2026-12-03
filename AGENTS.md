@@ -18,6 +18,8 @@
 
 ## Quality gates
 
+- Run `make assistant-ui-drift-check` (offline) and `make assistant-ui-upstream-check` (released upstream comparison). Both are CI gates; see `docs/assistant-ui-upgrades.md`. Never regenerate the baseline from edited local files.
+
 - `npm ci` is the lockfile-drift guard; use generated npm lockfiles, never bypass it. Keep the existing Pi dependency security verification and audit overrides. `make audit` must pass; report actual production vulnerability count.
 - Run `npm run check`, `make test`, `npm run probe`, and `npm run pack`. Keep duration thresholds, coverage ratchet, mutation testing, lockstep checks and release targets; don't lower them to make a PR green. Exclude only verbatim third-party code from handwritten-code metrics.
 - Tests must derive expected values independently and assert real behavior; prefer the real Pi SDK and real packaged Electron over mocks. A provider fixture is allowed for deterministic network-boundary testing. Replace tests only when their obsolete implementation is removed, preserving relevant behavioral/security assertions. Do not suppress errors, weaken assertions or add flaky sleeps to pass CI.

@@ -16,6 +16,36 @@ on:
   pull_request:
 
 jobs:
+  assistant-ui-drift:
+    name: assistant-ui copied-source drift
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: '.nvmrc'
+      - run: npm run assistant-ui:drift-check
+
+  assistant-ui-upstream-diff:
+    name: assistant-ui upstream diff
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: '.nvmrc'
+      - run: make assistant-ui-upstream-check
+
   check-and-test:
     runs-on: ubuntu-latest
     # `pull-requests: write` lets scripts/check-test-duration.sh (#197) post/
