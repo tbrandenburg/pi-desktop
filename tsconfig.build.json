@@ -1,0 +1,9 @@
+{
+  "extends": "./tsconfig.main.json",
+  "exclude": [
+    "**/*.test.ts",
+    "**/*.test.tsx",
+    "**/*.test.mts",
+    "**/*.test.cts"
+  ]
+}

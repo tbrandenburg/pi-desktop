@@ -1,0 +1,71 @@
+import { beforeAll, expect, it, vi } from "vitest";
+import type { PiClient, PiClientEvent } from "@assistant-ui/react-pi";
+
+// Only Electron's transport is a test double. Exercise the actual preload.
+const transport = vi.hoisted(() => ({
+  expose: vi.fn(), invoke: vi.fn(async (..._args: unknown[]) => undefined),
+  on: vi.fn(), removeListener: vi.fn(),
+}));
+vi.mock("electron", () => ({
+  contextBridge: { exposeInMainWorld: transport.expose },
+  ipcRenderer: { invoke: transport.invoke, on: transport.on, removeListener: transport.removeListener },
+}));
+let bridge: { client: PiClient; workspace(): Promise<string>; version(): Promise<string> };
+beforeAll(async () => {
+  await import("./index.cjs");
+  expect(transport.expose).toHaveBeenCalledTimes(1);
+  expect(transport.expose.mock.calls[0]![0]).toBe("pi");
+  bridge = transport.expose.mock.calls[0]![1];
+});
+
+it("exposes only the named bridge, never arbitrary IPC or Node access", async () => {
+  expect(Object.keys(bridge).sort()).toEqual(["client", "version", "workspace"]);
+  expect(Object.keys(bridge.client).sort()).toEqual([
+    "archiveThread", "cancelRun", "clearQueue", "createThread", "deleteThread", "getAvailableModels",
+    "getThread", "listThreads", "renameThread", "respondToHostUiRequest", "sendMessage",
+    "setModel", "setThinkingLevel", "subscribe", "unarchiveThread",
+  ]);
+  await bridge.client.sendMessage("local-id", { content: "fixture" });
+  await bridge.workspace();
+  await bridge.version();
+  expect(transport.invoke.mock.calls.slice(-3)).toEqual([
+    ["pi:sendMessage", "local-id", { content: "fixture" }], ["pi:workspace"], ["pi:version"],
+  ]);
+});
+
+it("isolates subscription events and removes the listener exactly once", async () => {
+  const first = vi.fn(), second = vi.fn();
+  const a = bridge.client.subscribe("local-id", first);
+  const b = bridge.client.subscribe("other-id", second, { includeSnapshot: false });
+  const key = transport.invoke.mock.calls.at(-2)![1];
+  const key2 = transport.invoke.mock.calls.at(-1)![1];
+  expect(key).not.toBe(key2);
+  const event: PiClientEvent = { type: "error", error: "fixture", threadId: "local-id", seq: 1 };
+  const receive = transport.on.mock.calls.at(-2)![1];
+  const receive2 = transport.on.mock.calls.at(-1)![1];
+  receive({}, key, event); receive2({}, key, event);
+  expect(first).toHaveBeenCalledWith(event);
+  expect(second).not.toHaveBeenCalled();
+  a(); a();
+  receive({}, key, event);
+  expect(first).toHaveBeenCalledTimes(1);
+  expect(transport.removeListener).toHaveBeenCalledTimes(1);
+  expect(transport.removeListener).toHaveBeenCalledWith("pi:event", receive);
+  expect(transport.invoke).toHaveBeenLastCalledWith("pi:unsubscribe", key);
+  b();
+  expect(transport.invoke).toHaveBeenLastCalledWith("pi:unsubscribe", key2);
+});
+
+it("reports rejected subscriptions and stops delivering errors after unsubscribe", async () => {
+  transport.invoke.mockRejectedValueOnce(new Error("denied"));
+  const listener = vi.fn();
+  const stop = bridge.client.subscribe("foreign", listener);
+  await Promise.resolve();
+  expect(listener).toHaveBeenCalledWith(expect.objectContaining({ type: "error", threadId: "foreign", error: "Error: denied" }));
+  stop();
+  transport.invoke.mockRejectedValueOnce(new Error("denied"));
+  const inactive = vi.fn();
+  bridge.client.subscribe("foreign", inactive)();
+  await Promise.resolve();
+  expect(inactive).not.toHaveBeenCalled();
+});

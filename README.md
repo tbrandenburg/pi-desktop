@@ -48,7 +48,7 @@ make run
 
 ## Verification
 
-The CI pipeline keeps the production dependency audit, typecheck, test-duration guard and independent real packaged Linux UI smoke. The SDK probe uses real Pi + adapter with a deterministic provider fixture (not real credentials); the packaged CDP smoke uses an isolated profile, verifies startup, persisted session rendering, IPC authorization, and no exposed Node globals, and captures screenshots. The required Playwright suite adds end-to-end fixture streaming, tool approvals, cancellation and restart. A separate live Kilo free-model lane exercises anonymous inference. See [packaged E2E](docs/packaged-e2e.md). Real account authentication remains a separate manual verification; use `make e2e-packaged MSG="Reply with PONG"` with a configured Pi profile and an existing AppImage.
+The CI pipeline keeps the production dependency audit, typecheck, test-duration guard and independent real packaged Linux UI smoke. The SDK probe uses real Pi + adapter with a deterministic provider fixture (not real credentials); the packaged CDP smoke uses an isolated profile, verifies startup, persisted session rendering, IPC authorization, and no exposed Node globals, and captures screenshots. The required Playwright suite adds end-to-end fixture streaming, tool approvals, cancellation and restart. A separate live Kilo free-model lane exercises anonymous inference. See [packaged E2E](docs/packaged-e2e.md). Run `make pack` followed by `make e2e-packaged` or `make e2e-kilo` on Linux. For real account authentication, use a dedicated local Pi test profile and the normal packaged app; do not copy credentials into CI.
 
 ## License
 

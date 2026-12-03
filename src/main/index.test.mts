@@ -1,0 +1,119 @@
+// Electron is the OS boundary; the Pi adapter and workspace files remain real.
+import { afterAll, beforeAll, expect, it, vi } from "vitest";
+import { mkdir, mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
+
+const shell = vi.hoisted(() => {
+  const handlers = new Map<string, (...args: unknown[]) => unknown>();
+  const frame = { url: "" };
+  const contents = {
+    mainFrame: frame, send: vi.fn(), on: vi.fn(), setWindowOpenHandler: vi.fn(),
+    session: { setPermissionRequestHandler: vi.fn(), setPermissionCheckHandler: vi.fn() },
+  };
+  const win = { webContents: contents, loadFile: vi.fn(async (_path: string) => {}), isDestroyed: () => false };
+  return {
+    handlers, frame, contents, win,
+    BrowserWindow: vi.fn(function (_options: unknown) { return win; }),
+    app: { isPackaged: true, whenReady: async () => {}, on: vi.fn(), getVersion: () => "0.0.0-test", quit: vi.fn(), exit: vi.fn(), relaunch: vi.fn() },
+    dialog: { showOpenDialog: vi.fn(), showMessageBox: vi.fn() },
+    menu: { buildFromTemplate: vi.fn((template: unknown) => template), setApplicationMenu: vi.fn() },
+  };
+});
+vi.mock("electron", () => ({
+  app: shell.app, BrowserWindow: shell.BrowserWindow, dialog: shell.dialog,
+  ipcMain: { handle: (name: string, handler: (...args: unknown[]) => unknown) => shell.handlers.set(name, handler) },
+  Menu: shell.menu,
+}));
+
+let root: string;
+let workspace: string;
+let other: string;
+let originalArgv: string[];
+let windowOptions: unknown;
+let denyWindow: () => unknown;
+let navigate: (event: unknown) => void;
+let permissionRequest: (...args: unknown[]) => void;
+let permissionCheck: () => boolean;
+let menuTemplate: unknown;
+const entry = fileURLToPath(new URL("../../dist-renderer/index.html", import.meta.url));
+const call = (name: string, ...args: unknown[]) => shell.handlers.get("pi:" + name)!({ sender: shell.contents, senderFrame: shell.frame }, ...args);
+beforeAll(async () => {
+  root = await mkdtemp(join(tmpdir(), "pi-electron-boundary-"));
+  workspace = join(root, "local");
+  other = join(root, "other");
+  const agentDir = join(root, "agent");
+  await Promise.all([workspace, other, agentDir].map(p => mkdir(p, { recursive: true })));
+  originalArgv = process.argv;
+  process.argv = ["pi-desktop", "--inspect=0", workspace];
+  vi.stubEnv("PI_CODING_AGENT_DIR", agentDir);
+  vi.stubEnv("PI_OFFLINE", "1");
+  await import("./index.mjs");
+  await vi.waitFor(() => expect(shell.win.loadFile).toHaveBeenCalledWith(entry), { interval: 10 });
+  shell.frame.url = pathToFileURL(entry).href;
+  // Vitest clears spies between tests; capture the actual startup registrations.
+  expect(shell.dialog.showOpenDialog).not.toHaveBeenCalled();
+  windowOptions = shell.BrowserWindow.mock.calls[0]![0];
+  denyWindow = shell.contents.setWindowOpenHandler.mock.calls[0]![0];
+  navigate = shell.contents.on.mock.calls.find(([name]) => name === "will-navigate")![1];
+  permissionRequest = shell.contents.session.setPermissionRequestHandler.mock.calls[0]![0];
+  permissionCheck = shell.contents.session.setPermissionCheckHandler.mock.calls[0]![0];
+  menuTemplate = shell.menu.buildFromTemplate.mock.calls[0]![0];
+});
+afterAll(async () => {
+  process.argv = originalArgv;
+  const { getPiThreadSupervisor } = await import("@assistant-ui/react-pi/node");
+  await getPiThreadSupervisor().dispose();
+  vi.unstubAllEnvs();
+  if (root) await rm(root, { recursive: true, force: true });
+});
+
+it("opens only the selected directory with sandboxed web preferences and denies navigation/permissions", () => {
+  expect(windowOptions).toEqual(expect.objectContaining({
+    webPreferences: expect.objectContaining({ sandbox: true, nodeIntegration: false, contextIsolation: true }),
+  }));
+  expect(call("workspace")).toBe(workspace);
+  expect(call("version")).toBe("0.0.0-test");
+  expect(denyWindow()).toEqual({ action: "deny" });
+  const preventDefault = vi.fn();
+  navigate({ preventDefault });
+  expect(preventDefault).toHaveBeenCalledOnce();
+  const callback = vi.fn();
+  permissionRequest(null, "camera", callback);
+  expect(callback).toHaveBeenCalledWith(false);
+  expect(permissionCheck()).toBe(false);
+});
+
+it("authorizes sender, main frame and exact local page before dispatching real Pi methods", async () => {
+  const handler = shell.handlers.get("pi:listThreads")!;
+  expect(() => handler({ sender: {}, senderFrame: shell.frame })).toThrow("Untrusted IPC sender");
+  expect(() => handler({ sender: shell.contents, senderFrame: { url: shell.frame.url } })).toThrow("Untrusted IPC sender");
+  const url = shell.frame.url;
+  shell.frame.url = "https://example.invalid/";
+  try { expect(() => call("listThreads")).toThrow("Untrusted IPC sender"); }
+  finally { shell.frame.url = url; }
+  expect(await call("listThreads")).toEqual([]);
+  await expect(call("listThreads", { workspacePath: other })).rejects.toThrow("Workspace not selected");
+  await expect(call("subscribe", "", "missing")).rejects.toThrow();
+  await expect(call("subscribe", "key", "missing", { includeSnapshot: true })).rejects.toThrow("Thread not in selected workspace");
+  await expect(call("subscribe", "key", "missing")).rejects.toThrow("Thread not in selected workspace");
+  expect(call("unsubscribe", "key")).toBeUndefined();
+  expect(shell.handlers.has("pi:eval")).toBe(false);
+});
+
+it("relaunches only after native workspace selection and explicit confirmation", async () => {
+  const template = menuTemplate as Array<{ label?: string; submenu?: Array<{ label?: string; click?: () => Promise<void> }> }>;
+  const open = template.find(item => item.label === "File")!.submenu!.find(item => item.label === "Open Workspace…")!.click!;
+  shell.dialog.showOpenDialog.mockResolvedValueOnce({ canceled: true, filePaths: [] });
+  await open();
+  expect(shell.app.relaunch).not.toHaveBeenCalled();
+  shell.dialog.showOpenDialog.mockResolvedValue({ canceled: false, filePaths: [other] });
+  shell.dialog.showMessageBox.mockResolvedValueOnce({ response: 1 });
+  await open();
+  expect(shell.app.relaunch).not.toHaveBeenCalled();
+  shell.dialog.showMessageBox.mockResolvedValueOnce({ response: 0 });
+  await open();
+  expect(shell.app.relaunch).toHaveBeenCalledWith({ args: [other] });
+  expect(shell.app.quit).toHaveBeenCalledOnce();
+});

@@ -71,9 +71,9 @@ PID=$!
 # A bounded startup check must fail on a blank renderer or an absent backend.
 # A failure may still produce an image; a process that never opens a window
 # naturally cannot provide one.
-if ! timeout 75s ./node_modules/.bin/tsx scripts/cdp-drive.ts "$PORT" smoke "$OUT/startup.png" "$VERSION" "$PROFILE/workspace" >> "$OUT/smoke.log" 2>&1; then
+if ! timeout 75s ./node_modules/.bin/tsx scripts/cdp-drive.mts "$PORT" smoke "$OUT/startup.png" "$VERSION" "$PROFILE/workspace" >> "$OUT/smoke.log" 2>&1; then
   if [[ ! -s "$OUT/startup.png" ]]; then
-    timeout 10s ./node_modules/.bin/tsx scripts/cdp-drive.ts "$PORT" screenshot "$OUT/startup.png" >> "$OUT/smoke.log" 2>&1 || true
+    timeout 10s ./node_modules/.bin/tsx scripts/cdp-drive.mts "$PORT" screenshot "$OUT/startup.png" >> "$OUT/smoke.log" 2>&1 || true
   fi
   exit 1
 fi
@@ -92,8 +92,8 @@ setsid "$APP" "$PROFILE/workspace" --no-sandbox --disable-gpu \
   --remote-debugging-address=127.0.0.1 --remote-debugging-port="$PORT" \
   --user-data-dir="$PROFILE/user-data" >> "$OUT/electron.log" 2>&1 < /dev/null &
 PID=$!
-timeout 45s ./node_modules/.bin/tsx scripts/cdp-drive.ts "$PORT" ready 30000 >> "$OUT/smoke.log" 2>&1
+timeout 45s ./node_modules/.bin/tsx scripts/cdp-drive.mts "$PORT" ready 30000 >> "$OUT/smoke.log" 2>&1
 timeout 35s node scripts/packaged-probe.mjs "$PORT" | tee -a "$OUT/smoke.log"
-timeout 15s ./node_modules/.bin/tsx scripts/cdp-drive.ts "$PORT" screenshot "$OUT/resumed.png" >> "$OUT/smoke.log" 2>&1
+timeout 15s ./node_modules/.bin/tsx scripts/cdp-drive.mts "$PORT" screenshot "$OUT/resumed.png" >> "$OUT/smoke.log" 2>&1
 [[ -s "$OUT/resumed.png" ]]
 cat "$OUT/smoke.log"
