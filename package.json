@@ -1,7 +1,7 @@
 {
   "name": "pi-desktop",
   "private": true,
-  "version": "0.13.1",
+  "version": "0.13.2",
   "description": "Pi Desktop — Pi coding agent with assistant-ui",
   "author": "tbrandenburg",
   "desktopName": "dev.pi.desktop",
