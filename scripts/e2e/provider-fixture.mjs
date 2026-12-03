@@ -25,7 +25,7 @@ export async function startFixture() {
       requests.push(body);
       const last = body.messages.at(-1);
       const content = typeof last.content === "string" ? last.content : JSON.stringify(last.content);
-      const demo = content === "Show me a small Python example for reading a JSON file.";
+      const demo = content.includes("Show me a small Python example for reading a JSON file.");
       assert.equal(extension, demo || content.includes("E2E_EXTENSION_PROVIDER"), "Only the explicit extension-model turn may use the extension provider");
       res.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-cache" });
       res.flushHeaders();
