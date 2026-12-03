@@ -31,6 +31,12 @@ let root: string;
 let workspace: string;
 let other: string;
 let originalArgv: string[];
+let windowOptions: unknown;
+let denyWindow: () => unknown;
+let navigate: (event: unknown) => void;
+let permissionRequest: (...args: unknown[]) => void;
+let permissionCheck: () => boolean;
+let menuTemplate: unknown;
 const entry = fileURLToPath(new URL("../../dist-renderer/index.html", import.meta.url));
 const call = (name: string, ...args: unknown[]) => shell.handlers.get("pi:" + name)!({ sender: shell.contents, senderFrame: shell.frame }, ...args);
 beforeAll(async () => {
@@ -46,6 +52,14 @@ beforeAll(async () => {
   await import("./index.mjs");
   await vi.waitFor(() => expect(shell.win.loadFile).toHaveBeenCalledWith(entry), { interval: 10 });
   shell.frame.url = pathToFileURL(entry).href;
+  // Vitest clears spies between tests; capture the actual startup registrations.
+  expect(shell.dialog.showOpenDialog).not.toHaveBeenCalled();
+  windowOptions = shell.BrowserWindow.mock.calls[0]![0];
+  denyWindow = shell.contents.setWindowOpenHandler.mock.calls[0]![0];
+  navigate = shell.contents.on.mock.calls.find(([name]) => name === "will-navigate")![1];
+  permissionRequest = shell.contents.session.setPermissionRequestHandler.mock.calls[0]![0];
+  permissionCheck = shell.contents.session.setPermissionCheckHandler.mock.calls[0]![0];
+  menuTemplate = shell.menu.buildFromTemplate.mock.calls[0]![0];
 });
 afterAll(async () => {
   process.argv = originalArgv;
@@ -56,22 +70,19 @@ afterAll(async () => {
 });
 
 it("opens only the selected directory with sandboxed web preferences and denies navigation/permissions", () => {
-  expect(shell.dialog.showOpenDialog).not.toHaveBeenCalled();
-  expect(shell.BrowserWindow).toHaveBeenCalledWith(expect.objectContaining({
+  expect(windowOptions).toEqual(expect.objectContaining({
     webPreferences: expect.objectContaining({ sandbox: true, nodeIntegration: false, contextIsolation: true }),
   }));
   expect(call("workspace")).toBe(workspace);
   expect(call("version")).toBe("0.0.0-test");
-  const denyWindow = shell.contents.setWindowOpenHandler.mock.calls[0]![0];
   expect(denyWindow()).toEqual({ action: "deny" });
-  const navigate = shell.contents.on.mock.calls.find(([name]) => name === "will-navigate")![1];
   const preventDefault = vi.fn();
   navigate({ preventDefault });
   expect(preventDefault).toHaveBeenCalledOnce();
   const callback = vi.fn();
-  shell.contents.session.setPermissionRequestHandler.mock.calls[0]![0](null, "camera", callback);
+  permissionRequest(null, "camera", callback);
   expect(callback).toHaveBeenCalledWith(false);
-  expect(shell.contents.session.setPermissionCheckHandler.mock.calls[0]![0]()).toBe(false);
+  expect(permissionCheck()).toBe(false);
 });
 
 it("authorizes sender, main frame and exact local page before dispatching real Pi methods", async () => {
@@ -92,7 +103,7 @@ it("authorizes sender, main frame and exact local page before dispatching real P
 });
 
 it("relaunches only after native workspace selection and explicit confirmation", async () => {
-  const template = shell.menu.buildFromTemplate.mock.calls[0]![0] as Array<{ label?: string; submenu?: Array<{ label?: string; click?: () => Promise<void> }> }>;
+  const template = menuTemplate as Array<{ label?: string; submenu?: Array<{ label?: string; click?: () => Promise<void> }> }>;
   const open = template.find(item => item.label === "File")!.submenu!.find(item => item.label === "Open Workspace…")!.click!;
   shell.dialog.showOpenDialog.mockResolvedValueOnce({ canceled: true, filePaths: [] });
   await open();
