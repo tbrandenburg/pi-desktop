@@ -9,6 +9,7 @@
 [![CI](https://github.com/tbrandenburg/pi-desktop/actions/workflows/ci.yml/badge.svg)](https://github.com/tbrandenburg/pi-desktop/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/tbrandenburg/pi-desktop)](https://github.com/tbrandenburg/pi-desktop/releases/latest)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+[![Node](https://img.shields.io/badge/node-%3E%3D22.19-brightgreen)](.nvmrc)
 [![Pi](https://img.shields.io/badge/Pi-1.7.0-blue)](https://github.com/earendil-works/pi)
 [![assistant-ui](https://img.shields.io/badge/assistant--ui-0.15.38-blue)](https://github.com/assistant-ui/assistant-ui)
 [![Electron](https://img.shields.io/badge/electron-45-9feaf9?logo=electron&logoColor=black)](package.json)
@@ -107,6 +108,9 @@ another agent runtime or provider catalog.
 On Linux, make the AppImage executable and launch it. Some distributions
 require FUSE (`libfuse2` or `libfuse2t64`). On macOS, builds are currently
 unsigned; consult the release notes and your OS security policy.
+
+This README describes the current development branch; individual release notes
+list the features available in each published version.
 
 Choose a workspace, open the model picker, select a configured model and
 start chatting. If you already use Pi, configure authentication with the

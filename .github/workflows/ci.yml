@@ -128,7 +128,7 @@ jobs:
           node --input-type=module <<'JS'
           import fs from 'node:fs';
           import crypto from 'node:crypto';
-          for (const [prefix, path] of [['SMOKE_PNG', 'smoke-artifacts/startup.png'], ['SMOKE_RESUME_PNG', 'smoke-artifacts/resumed.png']]) {
+          for (const [prefix, path] of [['SMOKE_PNG', 'smoke-artifacts/startup.png'], ['SMOKE_RESUME_PNG', 'smoke-artifacts/resumed.png'], ['README_PNG', 'e2e-artifacts/00a-extension-first-reply.png']]) {
             if (!fs.existsSync(path)) continue;
             const png = fs.readFileSync(path);
             const encoded = png.toString('base64');

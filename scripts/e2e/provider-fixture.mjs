@@ -25,7 +25,8 @@ export async function startFixture() {
       requests.push(body);
       const last = body.messages.at(-1);
       const content = typeof last.content === "string" ? last.content : JSON.stringify(last.content);
-      assert.equal(extension, content.includes("E2E_EXTENSION_PROVIDER"), "Only the explicit extension-model turn may use the extension provider");
+      const demo = content === "Show me a small Python example for reading a JSON file.";
+      assert.equal(extension, demo || content.includes("E2E_EXTENSION_PROVIDER"), "Only the explicit extension-model turn may use the extension provider");
       res.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-cache" });
       res.flushHeaders();
       const chunk = (delta, finish_reason = null) => {
@@ -39,7 +40,10 @@ export async function startFixture() {
         if (!res.destroyed) res.end("data: [DONE]\n\n");
       };
       chunk({ role: "assistant", content: "" });
-      if (content.includes("E2E_EXTENSION_PROVIDER")) {
+      if (demo) {
+        chunk({ content: "Here's a simple example using Python's built-in `json` module:\n\n```python\nimport json\n\nwith open(\"config.json\", encoding=\"utf-8\") as file:\n    config = json.load(file)\n\nprint(config)\n```\n\n**How it works**\n\n- `open()` reads the file using UTF-8 encoding.\n- `json.load()` converts JSON into Python objects.\n- The `with` block closes the file automatically.\n\nNo third-party packages are needed." });
+        finish();
+      } else if (content.includes("E2E_EXTENSION_PROVIDER")) {
         assert(extension, "Extension-only prompt must use the extension model");
         chunk({ content: content.includes("E2E_EXTENSION_PROVIDER_FIRST") ? "Extension-only first reply verified." : "Extension-only model switch verified." });
         finish();
