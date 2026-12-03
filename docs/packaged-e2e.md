@@ -1,6 +1,6 @@
 # Packaged acceptance testing
 
-The same Linux unpacked production executable is used by both Playwright lanes. Neither modifies application code. The required `packaged-ui-smoke` job retains its original clean-profile CDP checks, then runs the deterministic Playwright acceptance. The test-only HTTP server listens on an ephemeral loopback port and emulates only the provider protocol; Pi loads a normal `models.json` and synthetic `auth.json`, performs the real SDK HTTP/SSE streaming, dispatches the fixture extension's tool, and persists the session.
+The same Linux unpacked production executable is used by both Playwright lanes. Neither modifies application code. The two independent CDP smoke stages share one Node WebSocket client. Playwright remains independent. The required `packaged-ui-smoke` job retains its original clean-profile CDP checks, then runs the deterministic Playwright acceptance. The test-only HTTP server listens on an ephemeral loopback port and emulates only the provider protocol; Pi loads a normal `models.json` and synthetic `auth.json`, performs the real SDK HTTP/SSE streaming, dispatches the fixture extension's tool, and persists the session.
 
 Run locally on Linux after `npm ci` and `npm run pack`:
 

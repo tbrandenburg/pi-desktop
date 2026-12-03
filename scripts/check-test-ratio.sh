@@ -4,7 +4,7 @@
 #   2. Test:source LOC ratio exceeding 2:1 for the source file(s) a test
 #      corresponds to.
 #
-# Source-file matching convention (see src/main/model/ for the real pattern):
+# Source-file matching convention:
 #   foo.test.ts                              -> foo.ts
 #   foo.bar-baz.test.ts                       -> foo.ts (split-file convention:
 #     progressively strip trailing dot-segments from the test file's base
@@ -31,12 +31,14 @@ find_source_file() {
   # Strip the .test.ts / .test.tsx suffix.
   base=${base%.test.ts}
   base=${base%.test.tsx}
+  base=${base%.test.mts}
+  base=${base%.test.cts}
 
   # Progressively strip trailing dot-segments until a matching source file
   # is found (handles the split-file convention, e.g.
   # pi-config.list-configured-models -> pi-config).
   while [ -n "$base" ]; do
-    for ext in ts tsx; do
+    for ext in ts tsx mts cts; do
       candidate="$dir/$base.$ext"
       if [ -f "$candidate" ]; then
         echo "$candidate"
@@ -78,7 +80,7 @@ while IFS= read -r test_file; do
   else
     echo "NOTE: $test_file has no matching source file found by naming convention; skipping ratio check"
   fi
-done < <(find src \( -name "*.test.ts" -o -name "*.test.tsx" \) | sort)
+done < <(find src \( -name "*.test.ts" -o -name "*.test.tsx" -o -name "*.test.mts" -o -name "*.test.cts" \) | sort)
 
 if [ "$warned" -eq 0 ]; then
   echo "check-test-ratio: no test files exceeded thresholds"

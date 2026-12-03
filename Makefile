@@ -9,72 +9,33 @@ VERSION = $(shell node -p "require('./package.json').version")
 .PHONY: assistant-ui-drift-check assistant-ui-upstream-check help install run stop test lint check audit build build-renderer build-main clean \
         dist dist-linux dist-win dist-mac pack \
         run-bundled run-linux run-win run-mac \
-        e2e-packaged e2e-stop \
+        e2e-packaged e2e-kilo \
         install-app install-app-linux uninstall-app uninstall-app-linux \
         version-patch version-minor version-major release publish \
         release-patch release-minor release-major
 
-## Show available targets
 help:
-	@echo "Available targets:"
-	@echo "  make install     Install all dependencies"
-	@echo "  make run         Start app in dev mode (renderer + main + electron)"
-	@echo "  make stop        Kill any running dev/electron processes"
-	@echo "  make test        Run unit tests (vitest); warns on duration budget"
-	@echo "                   overruns (90s local / 150s CI total, 1s node-env"
-	@echo "                   file / 5s jsdom file), never fails on slowness alone"
-	@echo "  make lint        Type-check renderer + main; runs oxlint; warns on files >500 LOC and test:source LOC ratio >2:1; fails on coverage regression below .coverage-baseline; also runs the duration-budget check (reuses this same run's JSON report, no second test run)"
-	@echo "  make audit       Audit dependencies for known vulnerabilities"
-	@echo "  make build       Build renderer + main for production"
-	@echo "  make pack        Build and package app dir (no installer, fast local check)"
-	@echo "  make dist        Build and package installers for the current platform"
-	@echo "  make dist-linux  Build and package Linux AppImage"
-	@echo "  make dist-win    Build and package Windows installer (nsis + portable)"
-	@echo "                   Requires 'wine' when cross-building from Linux."
-	@echo "  make dist-mac    Build and package macOS dmg + zip (universal, unsigned)"
-	@echo "                   Must run on real macOS hardware (no cross-build path)."
-	@echo "                   Unsigned: end users must right-click > Open past Gatekeeper."
-	@echo "  make clean       Remove build artifacts (dist-*, release, node_modules)"
-	@echo "  make run-bundled Run the already-built app for the current host platform"
-	@echo "                   (best-effort: picks whatever's newest in release/)"
-	@echo "  make run-linux   Run the built Linux AppImage directly"
-	@echo "  make run-win     Run the built Windows app (native .exe, or via"
-	@echo "                   'wine' when cross-running from Linux/macOS)"
-	@echo "  make run-mac     Run the built macOS app (macOS only)"
-	@echo "  make e2e-packaged MSG=..."
-	@echo "                   Launch the packaged AppImage and verify a real chat"
-	@echo "                   turn via CDP; writes a screenshot and cleans up"
-	@echo "  make e2e-stop     Stop the owned packaged E2E process safely"
-	@echo "  make install-app Install the built Linux AppImage as the 'pi-desktop'"
-	@echo "                   command (~/.local/bin) + app launcher entry"
-	@echo "                   (make dist-linux must have run first; Linux only)"
-	@echo "  make uninstall-app"
-	@echo "                   Remove the 'pi-desktop' command + launcher entry"
-	@echo "                   installed by 'make install-app' (Linux only)"
-	@echo "  make version-patch/-minor/-major"
-	@echo "                   Bump version (package.json + package-lock.json),"
-	@echo "                   commit 'chore(release): vX.Y.Z' and git tag it"
-	@echo "  make release     Push the release commit + tag to origin"
-	@echo "  make publish     Create the GitHub release for the current tag"
-	@echo "                   (release notes only; the Release Actions workflow"
-	@echo "                   attaches the Linux AppImage + Windows portable exe"
-	@echo "                   once 'make release' pushes the tag)"
-	@echo "  make release-patch/-minor/-major"
-	@echo "                   One-shot: bump + push + publish (tag push also"
-	@echo "                   triggers the Release Actions workflow's builds)"
+	@printf '%s\n' \
+	  'make install / run / stop / clean' \
+	  'make check / test / audit' \
+	  'make assistant-ui-drift-check / assistant-ui-upstream-check' \
+	  'make build / pack / dist / dist-linux / dist-win / dist-mac' \
+	  'make run-bundled / run-linux / run-win / run-mac' \
+	  'make e2e-packaged (deterministic Playwright; build first with make pack)' \
+	  'make e2e-kilo (live anonymous free-model test; build first)' \
+	  'make install-app / uninstall-app (Linux)' \
+	  'make version-patch / version-minor / version-major' \
+	  'make release / publish / release-patch / release-minor / release-major'
 
-## Install all dependencies
+## Install the locked dependencies
 install:
-	npm install
+	npm ci
 
 ## Build and launch the Electron app
 run:
-	@bash scripts/run-with-sandbox-check.sh dev
+	npm run dev
 
 ## Stop any running Electron processes started by 'make run' in this repo. Never uses a bare 'pkill -f <name>': that matches
-## same-named dev servers from unrelated projects (e.g. another repo's Vite)
-## and kills them too. Instead, only kill PIDs whose cwd resolves to this
-## repo's directory.
 stop:
 	@repo_dir=$$(pwd); \
 	for pattern in "electron \."; do \
@@ -87,8 +48,7 @@ stop:
 	done; \
 	true
 
-## Run all tests (warns on duration budget overruns via scripts/check-test-duration.sh,
-## but never fails on slowness alone; see issue #185)
+## Soft duration breaches warn; hard breaches fail.
 test:
 	@bash scripts/check-test-duration.sh
 
@@ -101,22 +61,15 @@ lint:
 	npm run check:pi-lockstep
 	@find src -path "src/renderer/upstream" -prune -o \( -name "*.ts" -o -name "*.tsx" -o -name "*.mts" -o -name "*.cts" \) -print | grep -Ev '\.test\.' | xargs wc -l | grep -v ' total$$' | awk '$$1>500{print "WARNING: " $$2 " has " $$1 " lines"}'
 	npm run check:test-ratio
-	npm test -- --coverage --reporter=default --reporter=json --outputFile.json=/tmp/pi-desktop-test-report.json
-	bash scripts/check-coverage-ratchet.sh
-	@# Reuses the coverage run's own JSON reporter output above instead of
-	@# running the whole suite a second time (issue #228 follow-up) -- see
-	@# check-test-duration.sh's `--report` mode.
-	bash scripts/check-test-duration.sh --report /tmp/pi-desktop-test-report.json
+	@set -e; report=$$(mktemp); trap 'rm -f "$$report"' EXIT; \
+	  npm test -- --coverage --reporter=default --reporter=json --outputFile.json="$$report"; \
+	  bash scripts/check-coverage-ratchet.sh; \
+	  bash scripts/check-test-duration.sh --report "$$report"
 
-## Alias for lint (type-check), kept for convention parity
+## Full local quality gate
 check: lint
 
 ## Audit dependencies for known vulnerabilities
-## Scoped to production dependencies only (--omit=dev): devDependencies here
-## are build-time-only tooling (electron-builder and its transitive deps)
-## that is never bundled into the shipped app, so vulnerabilities in them
-## carry no runtime risk to end users. Auditing them anyway would fail the
-## build on issues nobody can act on without vendor upstream fixes.
 audit:
 	npm audit --audit-level=high --omit=dev
 
@@ -139,12 +92,6 @@ dist: build
 	npx electron-builder
 
 ## Build Linux AppImage
-## APPIMAGE_EXTRACT_AND_RUN=1 makes electron-builder's bundled appimagetool
-## (itself a FUSE-mounted AppImage) self-extract instead of mounting via
-## FUSE — avoids requiring libfuse2/libfuse2t64 to be installed just to
-## *build* the AppImage on a fresh machine. (End users still need FUSE, or
-## --appimage-extract-and-run, to *run* the produced AppImage; that's a
-## separate, unavoidable AppImage runtime requirement, not a build one.)
 dist-linux: build
 	APPIMAGE_EXTRACT_AND_RUN=1 npx electron-builder --linux AppImage
 
@@ -175,12 +122,6 @@ clean:
 	rm -rf node_modules
 
 ## --- Run the already-built (bundled) app ----------------------------------
-##
-## Convenience-only: these never build anything themselves (run `make
-## dist-linux`/`dist-win` first) and are best-effort about locating the
-## artifact, since electron-builder's exact filename varies by version/arch
-## (e.g. AppImage names use "x86_64", not "x64"). They just pick the most
-## recently built matching file under release/.
 
 ## Run whatever was built for the current host platform (Linux or Windows)
 run-bundled:
@@ -193,13 +134,7 @@ run-bundled:
 		   exit 1 ;; \
 	esac
 
-## Run the built Linux AppImage (make dist-linux must have run first).
-## --no-sandbox is required in many dev containers/CI images where the
-## bundled chrome-sandbox helper isn't installed setuid-root, and
-## --disable-gpu avoids a GPU-process crash-loop on headless/software-
-## rendered X11 displays (VMs, containers, remote desktops) -- a real
-## desktop install typically doesn't need either, but both are harmless
-## there too (just software rendering instead of hardware-accelerated).
+## Launch with the normal sandbox and GPU settings.
 run-linux:
 	@appimage=$$(ls -t release/*.AppImage 2>/dev/null | head -n1); \
 	if [ -z "$$appimage" ]; then \
@@ -208,12 +143,9 @@ run-linux:
 	fi; \
 	chmod +x "$$appimage"; \
 	echo "Running: $$appimage"; \
-	"$$appimage" --no-sandbox --disable-gpu
+	"$$appimage"
 
 ## Run the built Windows app (make dist-win must have run first).
-## Prefers the unpacked win-unpacked/*.exe (fastest, no installer prompts);
-## falls back to the portable exe, then the nsis installer exe. Runs
-## natively if already on Windows, otherwise via 'wine' (best-effort).
 run-win:
 	@exe=$$(ls -t release/win-unpacked/*.exe 2>/dev/null | head -n1); \
 	if [ -z "$$exe" ]; then \
@@ -254,27 +186,14 @@ run-mac:
 	echo "Running: $$app"; \
 	open "$$app"
 
-## Run one real packaged-app chat turn through CDP.
-## Requires an existing release/*.AppImage and MSG="...". The script chooses
-## a free debug port, waits for the page target, verifies submission + idle
-## reply, writes a PNG, and tears down only its own process group.
-e2e-packaged: export MSG := $(MSG)
+## Both suites use the existing packaged Linux executable under Xvfb.
 e2e-packaged:
-	@bash scripts/e2e-packaged.sh
+	xvfb-run -a npm run test:e2e
 
-## Stop the packaged E2E process recorded by e2e-packaged.
-e2e-stop:
-	bash scripts/e2e-packaged.sh stop
+e2e-kilo:
+	xvfb-run -a npm run test:e2e -- --kilo
 
 ## --- Install/uninstall the bundled app as a 'pi-desktop' command ----------
-##
-## Linux only for now (Windows/macOS install-as-CLI-command need a different,
-## platform-native approach -- nsis PATH registration and a mac .app-bundle
-## symlink respectively -- and are tracked as follow-ups, not implemented
-## here). Never needs root: everything lives under the current user's XDG
-## dirs (~/.local/bin, ~/.local/share), matching the freedesktop.org
-## Base Directory spec so it composes cleanly with any distro's existing
-## PATH/app-launcher setup instead of writing into /usr or /opt.
 
 ## Dispatch 'make install-app'/'make uninstall-app' by host platform.
 install-app:
@@ -292,11 +211,6 @@ uninstall-app:
 	esac
 
 ## Install the built Linux AppImage as the 'pi-desktop' command.
-## Copies the AppImage into ~/.local/share/pi-desktop/ (so re-running
-## 'make dist-linux' + 'make install-app' cleanly overwrites the old one),
-## symlinks ~/.local/bin/pi-desktop to it, and writes a .desktop launcher
-## entry under ~/.local/share/applications/ so it also shows up in app
-## menus/launchers, not just the shell.
 install-app-linux:
 	@appimage=$$(ls -t release/*.AppImage 2>/dev/null | head -n1); \
 	if [ -z "$$appimage" ]; then \
@@ -316,7 +230,7 @@ install-app-linux:
 		"Type=Application" \
 		"Name=Pi Desktop" \
 		"Comment=Pi coding agent with assistant-ui" \
-		"Exec=$$share_dir/pi-desktop.AppImage --no-sandbox %U" \
+		"Exec=\"$$share_dir/pi-desktop.AppImage\"" \
 		"Icon=$$share_dir/icon.png" \
 		"Categories=Development;" \
 		"Terminal=false" \
@@ -339,14 +253,6 @@ uninstall-app-linux:
 	echo "Removed pi-desktop command, launcher entry, and $$share_dir."
 
 ## --- Versioning & release -------------------------------------------------
-##
-## Version bumps always run `make check` first (never tag a broken commit) --
-## `check`'s own coverage test run also performs the duration-budget check
-## (see `lint`'s `check-test-duration.sh --report` step), so the whole test
-## suite runs exactly once per version bump, not twice -- then
-## `npm version <bump>`, which updates package.json + package-lock.json,
-## commits "chore(release): vX.Y.Z", and creates the matching annotated git
-## tag "vX.Y.Z" -- all locally, nothing pushed yet.
 
 ## Bump patch version (0.1.0 -> 0.1.1): commit + git tag, no push
 version-patch: check
@@ -361,17 +267,11 @@ version-major: check
 	npm version major -m "chore(release): v%s"
 
 ## Push the current release commit and its version tag to origin.
-## Pushing the tag triggers .github/workflows/release.yml, which builds and
-## attaches the Linux AppImage and Windows portable exe to the release
-## (asynchronously, alongside/after `make publish` below).
 release:
 	git push origin HEAD
 	git push origin "v$(VERSION)"
 
 ## Create the GitHub release for the current version's tag (notes only).
-## CI (.github/workflows/release.yml) attaches the Linux AppImage and
-## Windows portable exe build artifacts automatically once the matching
-## tag is pushed -- no local dist-linux/dist-win step is required for that.
 publish:
 	@command -v gh >/dev/null 2>&1 || { \
 		echo "error: 'gh' (GitHub CLI) is required to publish a release."; \

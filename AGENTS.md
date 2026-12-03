@@ -14,7 +14,7 @@
 - Validate all IPC inputs. The upstream supervisor can look up session IDs across workspaces. Authorize every ID against the selected canonical workspace and check the returned metadata; do not weaken this boundary. Do not equate it with an OS filesystem sandbox.
 - Pi's extension UI requests are explicit approvals/questions; do not claim all native tool execution is universally approval-gated.
 - Never expose auth material or real user session data through renderer, screenshots, logs or test artifacts. Use existing Pi auth; no desktop key store.
-- Keep main ESM and preload sandbox-compatible CommonJS. Never top-level-await Electron's ready event; it deadlocks startup. Build with the Node version in `.nvmrc`; preserve the package engine floor and exact Pi lockstep pins.
+- Keep main ESM and preload sandbox-compatible CommonJS. Never top-level-await Electron's ready event; it deadlocks startup. Do not automatically disable Chromium's sandbox in developer or installed launchers; only the isolated CI/test launch may opt out. Build with the Node version in `.nvmrc`; preserve the package engine floor and exact Pi lockstep pins.
 
 ## Quality gates
 
@@ -31,7 +31,7 @@
 
 The permanent `packaged-ui-smoke` job runs on PRs and main pushes. It launches the actual unpacked Linux build under Xvfb with a disposable HOME, XDG dirs, Pi agent dir, workspace and Electron profile. The CI-only `--no-sandbox` launch flag is not an app setting. Verify the clean UI and real IPC, then a saved-session reopen and negative cross-workspace requests; capture actual screenshots (`startup.png` and `resumed.png`). Inspect screenshots after every meaningful UI change. CDP assertions and screenshots are separate forms of evidence.
 
-Use `scripts/cdp-drive.ts` against a real packaged window for authenticated streaming, cancellation and resumption. A green fixture or startup smoke is not evidence of live provider authentication. Use real credentials only on an explicitly authorized local profile; never transfer keys into CI. See the historical lessons in `docs/lessons/` for packaging pitfalls; old component names in those notes are historical, not architecture guidance.
+Use the Playwright suites for packaged behavior; `scripts/cdp-drive.mts` is retained for the independent CDP smoke and explicit local diagnostics. A green fixture or startup smoke is not evidence of live provider authentication. Use real credentials only on an explicitly authorized local profile; never transfer keys into CI. See the historical lessons in `docs/lessons/` for packaging pitfalls; old component names in those notes are historical, not architecture guidance.
 
 When reporting a reset, state removed and added handwritten application LOC separately from unmodified upstream UI, test/tooling LOC, and unverified MVP criteria.
 

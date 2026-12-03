@@ -75,17 +75,10 @@ jobs:
       # default.
       - run: sudo apt-get update && sudo apt-get install -y ffmpeg
       - run: make audit
-      - run: npm run check
       - run: npm run probe
-      # `make test` wraps `npm test` with a duration-budget check
-      # (scripts/check-test-duration.sh, see issues #185/#197): soft
-      # breaches surface as loud `::warning::` annotations (and, on a real
-      # PR, an @-mention comment) but never fail the build; a HARD breach
-      # (~3x the soft per-file threshold, 2x the total-suite one) does fail
-      # the build, since that indicates a genuine regression rather than
-      # tolerable drift. GH_TOKEN is required for the PR-comment step only;
-      # it is a no-op locally with no GH_TOKEN/gh present.
-      - run: make test
+      # Run the complete retained lint, lockstep, coverage and duration gate
+      # in one test pass (including the independent extension tests).
+      - run: make lint
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 

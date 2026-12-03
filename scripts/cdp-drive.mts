@@ -1,54 +1,7 @@
-/**
- * Drives a real, already-running Electron/Chromium window via the Chrome
- * DevTools Protocol (CDP) instead of OS-level input injection or Playwright's
- * own bundled browser. Used to manually verify the *packaged* app end-to-end
- * (real IPC, real provider HTTP calls, no mocks) — see AGENTS.md's "Testing
- * the production package" section for the full launch procedure this script
- * assumes has already happened:
- *
- *   1. `npm run build && npx electron-builder --linux AppImage`
- *   2. Launch the AppImage detached with `--remote-debugging-port=<port>`
- *      and a unique `--user-data-dir` (or the real default one, if you
- *      intentionally want to inherit already-saved provider credentials —
- *      see AGENTS.md lesson below on the `app-settings` provider gate).
- *
- * Usage (no build step needed, run directly via tsx):
- *
- *   tsx scripts/cdp-drive.ts <port> ready [timeoutMs=30000]
- *   tsx scripts/cdp-drive.ts <port> text
- *   tsx scripts/cdp-drive.ts <port> send "Who were the ancient Greeks?"
- *   tsx scripts/cdp-drive.ts <port> wait-idle [timeoutMs=60000]
- *   tsx scripts/cdp-drive.ts <port> screenshot <output.png>
- *   tsx scripts/cdp-drive.ts <port> smoke <output.png> <version> <workspace>
- *   tsx scripts/cdp-drive.ts <port> chat "Reply with exactly PONG" <output.png>
- *
- * `text` dumps `document.body.innerText` (cheap way to confirm state without
- * a full screenshot). `send` fills the composer's real `<textarea>` via its
- * native value setter + `input` event, then dispatches a real `Enter`
- * `keydown` — this is required: a raw `.value = ...` assignment does not
- * trigger React's change detection, and a synthetic Enter without the native
- * setter first won't submit either (see AGENTS.md lesson 12). It also yields
- * one animation frame + a macrotask between the `input` event and the Enter
- * keydown: dispatching both synchronously in the same tick fires `onKeyDown`
- * before React has flushed the `onChange`-driven state update, so the
- * submit handler's closure still sees the stale (empty) value and silently
- * no-ops — the DOM textarea shows the typed text (set directly via the
- * native setter) but the message was never actually sent. If the value
- * still doesn't match after yielding, `send` returns `VALUE_NOT_COMMITTED`
- * instead of a false-positive `SENT`. `wait-idle` polls for the "Stop
- * generation" button to disappear, i.e. streaming
- * finished — give real (non-fake) providers up to 60s, some free-tier models
- * are slow (see AGENTS.md's packaged-app testing section, point 5).
- *
- * Requires the `ws` package. It is intentionally *not* a package.json
- * dependency (see AGENTS.md's Rolldown/pi-ai lesson on hiding dynamic
- * imports from tsc) — `ws` is already present transitively via other
- * dependencies. If `require.resolve("ws")` ever fails (a future dependency
- * bump drops it), install it ad hoc: `npm install -D ws` and re-add here,
- * or fall back to plain WebSocket if running under a Node version that has
- * it built in.
- */
-import WebSocket from "ws";
+// Shared CDP driver for independent packaged smoke and explicit local diagnostics.
+// Node 24 provides WebSocket; no additional client library is necessary.
+import { fileURLToPath } from "node:url";
+import { resolve } from "node:path";
 
 type Action = "ready" | "text" | "send" | "wait-idle" | "screenshot" | "chat" | "smoke";
 
@@ -66,8 +19,8 @@ function createRpcClient(ws: WebSocket) {
   let nextId = 1;
   const pending = new Map<number, { resolve: (v: JsonRpcResponse["result"]) => void; reject: (e: Error) => void }>();
 
-  ws.on("message", (data: Buffer) => {
-    const msg = JSON.parse(data.toString()) as JsonRpcResponse;
+  ws.addEventListener("message", ({ data }) => {
+    const msg = JSON.parse(String(data)) as JsonRpcResponse;
     if (msg.id && pending.has(msg.id)) {
       const { resolve, reject } = pending.get(msg.id)!;
       pending.delete(msg.id);
@@ -75,6 +28,13 @@ function createRpcClient(ws: WebSocket) {
       else resolve(msg.result);
     }
   });
+
+  const disconnected = () => {
+    for (const { reject } of pending.values()) reject(new Error("CDP connection closed"));
+    pending.clear();
+  };
+  ws.addEventListener("close", disconnected);
+  ws.addEventListener("error", disconnected);
 
   function send(method: string, params: Record<string, unknown> = {}): Promise<JsonRpcResponse["result"]> {
     return new Promise((resolve, reject) => {
@@ -114,7 +74,7 @@ async function resolveWebSocketUrl(port: number, timeoutMs: number): Promise<str
 }
 
 async function resolveWebSocketUrlOnce(port: number): Promise<string> {
-  const res = await fetch(`http://localhost:${port}/json`);
+  const res = await fetch(`http://127.0.0.1:${port}/json`, { signal: AbortSignal.timeout(1000) });
   if (!res.ok) throw new Error(`CDP returned HTTP ${res.status}`);
   const targets = (await res.json()) as Array<{ type: string; webSocketDebuggerUrl?: string }>;
   const page = targets.find((target) => target.type === "page" && target.webSocketDebuggerUrl);
@@ -122,15 +82,33 @@ async function resolveWebSocketUrlOnce(port: number): Promise<string> {
   return page.webSocketDebuggerUrl;
 }
 
-async function connect(port: number, timeoutMs: number) {
+export async function connect(port: number, timeoutMs: number) {
   const ws = new WebSocket(await resolveWebSocketUrl(port, timeoutMs));
   await new Promise<void>((resolve, reject) => {
-    ws.once("open", resolve);
-    ws.once("error", reject);
+    ws.addEventListener("open", () => resolve(), { once: true });
+    ws.addEventListener("error", () => reject(new Error("CDP connection failed")), { once: true });
   });
   const client = createRpcClient(ws);
   await client.send("Runtime.enable");
   return { ws, client };
+}
+
+// Use the real composer input and allow React to commit before Enter.
+async function submit(client: ReturnType<typeof createRpcClient>, message: string) {
+  return client.evaluate(`
+         (async function() {
+           const textarea = document.querySelector('textarea[aria-label="Message input"]');
+           if (!textarea) return "NO_TEXTAREA";
+           const setter = Object.getOwnPropertyDescriptor(window.HTMLTextAreaElement.prototype, "value")?.set;
+           if (!setter) return "NO_NATIVE_SETTER";
+           setter.call(textarea, ${JSON.stringify(message)});
+           textarea.dispatchEvent(new Event("input", { bubbles: true }));
+           await new Promise((resolve) => requestAnimationFrame(() => setTimeout(resolve, 0)));
+           if (textarea.value !== ${JSON.stringify(message)}) return "VALUE_NOT_COMMITTED";
+           textarea.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", code: "Enter", bubbles: true, cancelable: true }));
+           return "SENT";
+         })()
+      `);
 }
 
 async function main() {
@@ -138,7 +116,7 @@ async function main() {
   const port = Number(portArg);
   if (!port || !action) {
     console.error(
-      "Usage: tsx scripts/cdp-drive.ts <port> <ready|text|send|wait-idle|screenshot|chat|smoke> [arg] [output.png/version] [workspace]",
+      "Usage: tsx scripts/cdp-drive.mts <port> <ready|text|send|wait-idle|screenshot|chat|smoke> [arg] [output.png/version] [workspace]",
     );
     process.exit(1);
   }
@@ -153,30 +131,7 @@ async function main() {
       console.log(await client.evaluate("document.body.innerText"));
     } else if (action === "send") {
       if (!arg) throw new Error('"send" requires a message argument');
-      const result = await client.evaluate(`
-        (async function() {
-          const textarea = document.querySelector('textarea[aria-label="Message input"]');
-          if (!textarea) return "NO_TEXTAREA";
-          const nativeSetter = Object.getOwnPropertyDescriptor(
-            window.HTMLTextAreaElement.prototype, "value"
-          ).set;
-          nativeSetter.call(textarea, ${JSON.stringify(arg)});
-          textarea.dispatchEvent(new Event("input", { bubbles: true }));
-          // Yield to let React flush the onChange-driven state update before
-          // the Enter keydown fires — otherwise onKeyDown's submit() closure
-          // still reads the stale (empty) value from the prior render and
-          // silently no-ops, leaving the typed text sitting in the composer
-          // with no visible error. A real user's keystrokes are never
-          // dispatched in the same synchronous tick, so this only bites
-          // synthetic same-tick automation.
-          await new Promise((resolve) => requestAnimationFrame(() => setTimeout(resolve, 0)));
-          if (textarea.value !== ${JSON.stringify(arg)}) return "VALUE_NOT_COMMITTED";
-          textarea.dispatchEvent(new KeyboardEvent("keydown", {
-            key: "Enter", code: "Enter", bubbles: true, cancelable: true
-          }));
-          return "SENT";
-        })()
-      `);
+      const result = await submit(client, arg);
       console.log(result);
     } else if (action === "wait-idle") {
       const timeoutMs = arg ? Number(arg) : 60000;
@@ -274,20 +229,7 @@ async function main() {
       const beforeAssistantCount = Number(
         await client.evaluate(`document.querySelectorAll('[data-slot="aui_assistant-message-root"]').length`),
       );
-      const sent = await client.evaluate(`
-         (async function() {
-           const textarea = document.querySelector('textarea[aria-label="Message input"]');
-           if (!textarea) return "NO_TEXTAREA";
-           const setter = Object.getOwnPropertyDescriptor(window.HTMLTextAreaElement.prototype, "value")?.set;
-           if (!setter) return "NO_NATIVE_SETTER";
-           setter.call(textarea, ${JSON.stringify(arg)});
-           textarea.dispatchEvent(new Event("input", { bubbles: true }));
-           await new Promise((resolve) => requestAnimationFrame(() => setTimeout(resolve, 0)));
-           if (textarea.value !== ${JSON.stringify(arg)}) return "VALUE_NOT_COMMITTED";
-           textarea.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", code: "Enter", bubbles: true, cancelable: true }));
-           return "SENT";
-         })()
-      `);
+      const sent = await submit(client, arg);
       if (sent !== "SENT") throw new Error(`Message submission failed: ${String(sent)}`);
       const submitted = await client.evaluate(`
          (async function() {
@@ -336,7 +278,7 @@ async function main() {
   }
 }
 
-main().catch((err) => {
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) main().catch((err) => {
   console.error("ERROR", err.message);
   process.exit(1);
 });

@@ -3,17 +3,8 @@
 # committed .coverage-baseline, and can auto-advance that baseline when
 # coverage has genuinely improved.
 #
-# Scope decision (see issue #24): the baseline covers ALL of src/** as
-# reported by vitest.config.ts's coverage.exclude (dist-main/**, scripts/**,
-# config files, and *.d.ts are excluded - see that file's comment for why).
-# This intentionally includes src/renderer/components/** even though those
-# currently sit at 0% unit coverage - per this repo's AGENTS.md testing
-# pyramid, renderer UI components are covered by Playwright E2E, not
-# vitest unit tests, and are expected to stay low here. A ratchet only
-# needs to prevent regression, not enforce a per-directory target, so a
-# single whole-src baseline number is kept deliberately simple (KISS) rather
-# than building per-directory threshold logic.
-#
+# Scope: handwritten src/**; verbatim upstream registry components and tests
+# are excluded by Vitest. Packaged UI behavior is checked separately by E2E.
 # Auto-advance is opt-in only (via --update), never automatic on a plain
 # run: silently rewriting a committed file on every green CI run would mean
 # the baseline drifts without an explicit, reviewable diff. Run with

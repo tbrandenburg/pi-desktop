@@ -1,5 +1,6 @@
 // Real packaged renderer + preload + main IPC; no model network or credentials.
 import assert from "node:assert/strict";
+import { connect } from "./cdp-drive.mts";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
@@ -7,35 +8,7 @@ import { setTimeout as delay } from "node:timers/promises";
 const port = Number(process.argv[2]);
 assert(port);
 const ids = JSON.parse(await readFile(join(process.env.PI_CODING_AGENT_DIR, "proof-ids.json"), "utf8"));
-const targets = await (await fetch("http://127.0.0.1:" + port + "/json")).json();
-const page = targets.find((t) => t.type === "page" && t.webSocketDebuggerUrl);
-assert(page);
-const ws = new WebSocket(page.webSocketDebuggerUrl);
-await new Promise((resolve, reject) => {
-  ws.addEventListener("open", resolve, { once: true });
-  ws.addEventListener("error", reject, { once: true });
-});
-let nextId = 0;
-const pending = new Map();
-ws.addEventListener("message", ({ data }) => {
-  const message = JSON.parse(data);
-  const resolve = pending.get(message.id);
-  if (resolve) {
-    pending.delete(message.id);
-    resolve(message);
-  }
-});
-async function evaluate(expression) {
-  const id = ++nextId;
-  const response = await new Promise((resolve) => {
-    pending.set(id, resolve);
-    ws.send(JSON.stringify({ id, method: "Runtime.evaluate", params: {
-      expression, awaitPromise: true, returnByValue: true,
-    } }));
-  });
-  assert(!response.error && !response.result.exceptionDetails, JSON.stringify(response));
-  return response.result.result.value;
-}
+const { ws, client: { evaluate } } = await connect(port, 15000);
 try {
   const startupDeadline = Date.now() + 15000;
   while (Date.now() < startupDeadline) {
