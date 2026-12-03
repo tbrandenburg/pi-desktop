@@ -58,3 +58,5 @@ dev/
 # factory
 .factory/
 factory*.sh
+
+/e2e-artifacts/

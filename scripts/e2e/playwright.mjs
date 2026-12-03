@@ -1,0 +1,181 @@
+// Playwright controls the actual unpacked production executable. No app-only hooks.
+import assert from "node:assert/strict";
+import { mkdir, mkdtemp, rm, writeFile, copyFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import { _electron as electron } from "playwright";
+import { startFixture } from "./provider-fixture.mjs";
+
+const live = process.argv.includes("--kilo");
+const out = resolve(process.env.E2E_OUTPUT_DIR ?? "e2e-artifacts");
+const root = await mkdtemp(join(tmpdir(), "pi-desktop-e2e-"));
+const dirs = Object.fromEntries(["home", "config", "cache", "data", "agent", "workspace", "other", "user-data"].map(n => [n, join(root, n)]));
+const model = live ? "kilo-auto/free" : "fixture-model";
+const provider = live ? "kilo-e2e" : "fixture-e2e";
+const name = live ? "Kilo Auto Free" : "Fixture E2E";
+let fixture, app, page;
+let pageErrors = [];
+// Allowlist only OS launch environment; never inherit provider tokens or a real Pi profile.
+const env = Object.fromEntries(["PATH", "DISPLAY", "XAUTHORITY", "LANG", "LC_ALL", "LD_LIBRARY_PATH", "SYSTEMROOT", "WINDIR", "TEMP", "TMP"].filter(k => process.env[k]).map(k => [k, process.env[k]]));
+Object.assign(env, { HOME: dirs.home, USERPROFILE: dirs.home, XDG_CONFIG_HOME: dirs.config,
+  XDG_CACHE_HOME: dirs.cache, XDG_DATA_HOME: dirs.data, PI_CODING_AGENT_DIR: dirs.agent,
+  PI_OFFLINE: "1" });
+const timeout = live ? 90000 : 20000;
+const user = () => page.locator('[data-slot="aui_user-message-root"]');
+const assistant = () => page.locator('[data-slot="aui_assistant-message-root"]');
+const stop = () => page.locator(".aui-composer-cancel");
+const composer = () => page.getByRole("textbox", { name: "Message input" });
+const screenshot = async label => {
+  await page.screenshot({ path: join(out, label + ".png"), animations: "disabled" });
+};
+const noErrors = async () => {
+  assert.deepEqual(pageErrors, [], "Renderer page errors");
+  assert.equal(await page.locator('[role="alert"], .aui-message-error-root').count(), 0, "Visible UI errors");
+};
+async function launch(workspace) {
+  pageErrors = [];
+  app = await electron.launch({
+    executablePath: resolve("release/linux-unpacked/pi-desktop"),
+    args: [workspace, "--user-data-dir=" + dirs["user-data"], "--disable-gpu"],
+    chromiumSandbox: false, env, timeout: 45000,
+  });
+  page = await app.firstWindow({ timeout: 45000 });
+  page.on("pageerror", e => pageErrors.push(e.message));
+  await composer().waitFor({ state: "visible", timeout: 30000 });
+  assert.equal(await page.evaluate(() => window.pi.workspace()), workspace);
+  assert.equal(await page.evaluate(() => typeof window.require + ":" + typeof window.process), "undefined:undefined");
+}
+async function close() {
+  if (app) {
+    await app.close();
+    app = undefined;
+    page = undefined;
+  }
+}
+async function selectModel() {
+  await page.locator('[data-slot="model-selector-trigger"]').click();
+  const choice = page.locator('[data-slot="model-selector-item"]').filter({ hasText: provider + "/" + model });
+  await choice.waitFor({ timeout: 30000 });
+  await choice.click();
+  await page.locator('[data-slot="model-selector-trigger"]').filter({ hasText: name }).waitFor({ timeout: 15000 });
+}
+async function send(prompt) {
+  await composer().fill(prompt);
+  await page.getByRole("button", { name: "Send message", exact: true }).click();
+  await user().filter({ hasText: prompt }).waitFor({ timeout: 15000 });
+}
+async function answer(text) {
+  await assistant().filter({ hasText: text }).last().waitFor({ timeout });
+  await stop().waitFor({ state: "hidden", timeout });
+  await noErrors();
+}
+async function reopen(titleText) {
+  const trigger = page.locator('[data-slot="aui_thread-list-item-trigger"]').filter({ hasText: titleText });
+  await trigger.waitFor({ timeout: 30000 });
+  await trigger.click();
+  await user().filter({ hasText: titleText }).waitFor({ timeout: 30000 });
+}
+try {
+  await Promise.all([out, ...Object.values(dirs)].map(p => mkdir(p, { recursive: true })));
+  await writeFile(join(out, "build.txt"), "Commit: " + (process.env.GITHUB_SHA ?? "local") + "\nProvider: " + provider + "/" + model + "\n");
+  if (!live) {
+    fixture = await startFixture();
+    await mkdir(join(dirs.agent, "extensions"));
+    await copyFile(fileURLToPath(new URL("./proof-confirm.ts", import.meta.url)), join(dirs.agent, "extensions", "proof-confirm.ts"));
+  }
+  const baseUrl = live ? "https://ai-gateway.kilo.ai/api/v1" : fixture.url;
+  await writeFile(join(dirs.agent, "models.json"), JSON.stringify({ providers: {
+    [provider]: { baseUrl, api: "openai-completions",
+      models: [{ id: model, name, reasoning: false, input: ["text"], contextWindow: 32768, maxTokens: 1024,
+        cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 } }] },
+  }}));
+  // Synthetic credential (or Kilo's anonymous sentinel), not an account secret.
+  await writeFile(join(dirs.agent, "auth.json"), JSON.stringify({ [provider]: {
+    type: "api_key", key: live ? "anonymous" : "fixture-key",
+  }}), { mode: 0o600 });
+  await writeFile(join(dirs.agent, "settings.json"), JSON.stringify({
+    defaultProvider: provider, defaultModel: model, defaultThinkingLevel: "off",
+    retry: { enabled: false }, defaultTools: live ? [] : ["proof_confirm"],
+  }));
+  await launch(dirs.workspace);
+  await selectModel();
+  await screenshot("01-model-selected");
+  const first = live ? "Reply with exactly KILO_E2E_OK. Do not use tools." : "E2E_STREAM";
+  await send(first);
+  if (!live) {
+    await stop().waitFor({ state: "visible", timeout });
+    await assistant().filter({ hasText: "Streaming fixture" }).waitFor({ timeout });
+    assert.equal(await assistant().filter({ hasText: "Verified markdown" }).count(), 0);
+    await screenshot("02-streaming");
+    fixture.release();
+    await answer("Verified markdown");
+    assert.equal(await assistant().locator("strong").filter({ hasText: "Verified markdown" }).count(), 1);
+    await send("E2E_FOLLOWUP");
+    await answer("Follow-up fixture verified.");
+    for (const [prompt, button, result] of [
+      ["E2E_DENY", "Deny", "Denial recorded."], ["E2E_APPROVE", "Allow", "Approval recorded."],
+    ]) {
+      await send(prompt);
+      const approval = page.locator('[data-slot="tool-fallback-approval"]');
+      await approval.waitFor({ timeout });
+      assert.match(await approval.innerText(), /Allow fixture tool/);
+      const before = fixture.requests.length;
+      await screenshot("03-" + button.toLowerCase() + "-pending");
+      await approval.getByRole("button", { name: button, exact: true }).click();
+      await answer(result);
+      assert.equal(fixture.requests.length, before + 1, "Tool result must trigger a new provider request");
+      await screenshot("04-" + button.toLowerCase() + "-result");
+    }
+    await send("E2E_CANCEL");
+    await assistant().filter({ hasText: "Cancellation fixture partial" }).waitFor({ timeout });
+    await stop().click();
+    await stop().waitFor({ state: "hidden", timeout });
+    await fixture.expectCancelled();
+    await screenshot("05-cancelled");
+  } else {
+    await answer("KILO_E2E_OK");
+    await screenshot("02-live-reply");
+  }
+  // Capture the real persisted thread ID and title via the existing preload.
+  const threads = await page.evaluate(() => window.pi.client.listThreads());
+  assert.equal(threads.length, 1);
+  const thread = threads[0];
+  assert(thread.title, "Persisted conversation needs a title");
+  const snapshot = await page.evaluate(id => window.pi.client.getThread(id), thread.id);
+  assert.equal(snapshot.metadata.config.provider, provider);
+  assert.equal(snapshot.metadata.config.modelId, model);
+  await close();
+  await launch(dirs.workspace);
+  await reopen(thread.title);
+  await assistant().filter({ hasText: live ? "KILO_E2E_OK" : "Verified markdown" }).waitFor({ timeout });
+  await screenshot("06-reopened");
+  await send(live ? "Reply with exactly KILO_RESUME_OK. Do not use tools." : "E2E_RESUME");
+  await answer(live ? "KILO_RESUME_OK" : "Resumed fixture verified.");
+  await screenshot("07-resumed-reply");
+  await close();
+  await launch(dirs.other);
+  assert.deepEqual(await page.evaluate(() => window.pi.client.listThreads()), []);
+  const denied = await page.evaluate(async id => {
+    try { await window.pi.client.getThread(id); return false; }
+    catch (e) { return String(e).includes("Thread not in selected workspace"); }
+  }, thread.id);
+  assert(denied, "Foreign thread must be rejected");
+  await screenshot("08-other-workspace");
+  if (fixture) {
+    assert.deepEqual(fixture.failures, []);
+    assert(fixture.requests.length >= 7);
+  }
+  console.log("E2E_OK " + (live ? "real anonymous Kilo reply + restart + isolation" : "fixture auth + streaming + markdown + tools + cancellation + restart + isolation"));
+} catch (error) {
+  if (page) await screenshot("failure").catch(() => {});
+  // Synthetic profiles only; never export auth.json or raw provider requests.
+  console.error(error);
+  if (fixture?.failures.length) console.error("Fixture errors:", fixture.failures);
+  process.exitCode = 1;
+} finally {
+  try { await close(); } finally {
+    await fixture?.close();
+    await rm(root, { recursive: true, force: true });
+  }
+}

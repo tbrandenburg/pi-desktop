@@ -1,0 +1,38 @@
+name: Live Kilo E2E
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '23 4 * * 2'
+  # Exercise the integration on relevant PRs, but never make it a required
+  # check: free-provider availability and rate limits are external.
+  pull_request:
+    paths:
+      - 'scripts/e2e/**'
+      - '.github/workflows/live-kilo-e2e.yml'
+permissions:
+  contents: read
+jobs:
+  live-kilo-e2e:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: '.nvmrc'
+          cache: 'npm'
+      - run: npm ci
+      - run: npm run pack -- --publish never
+      - name: Live anonymous Kilo
+        run: |
+          command -v xvfb-run >/dev/null || { sudo apt-get update && sudo apt-get install -y xvfb xauth; }
+          xvfb-run -a --server-args="-screen 0 1440x1000x24" npm run test:e2e -- --kilo
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: live-kilo-e2e-${{ github.run_id }}-${{ github.run_attempt }}
+          path: e2e-artifacts/
+          if-no-files-found: warn
+          retention-days: 14
