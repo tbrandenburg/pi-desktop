@@ -15,15 +15,17 @@ export async function startFixture() {
     try {
       assert.equal(req.method, "POST");
       assert.equal(req.url, "/v1/chat/completions");
-      assert.equal(req.headers.authorization, "Bearer fixture-key", "Pi must load the stored test credential");
       const chunks = [];
       for await (const chunk of req) chunks.push(chunk);
       const body = JSON.parse(Buffer.concat(chunks).toString("utf8"));
-      assert.equal(body.model, "fixture-model");
+      const extension = body.model === "extension-only-model";
+      assert.equal(body.model, extension ? "extension-only-model" : "fixture-model");
+      assert.equal(req.headers.authorization, extension ? "Bearer fixture-extension-key" : "Bearer fixture-key", "Pi must resolve the selected provider credential");
       assert.equal(body.stream, true);
       requests.push(body);
       const last = body.messages.at(-1);
       const content = typeof last.content === "string" ? last.content : JSON.stringify(last.content);
+      assert.equal(extension, content.includes("E2E_EXTENSION_PROVIDER"), "Only the explicit extension-model turn may use the extension provider");
       res.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-cache" });
       res.flushHeaders();
       const chunk = (delta, finish_reason = null) => {
@@ -37,7 +39,11 @@ export async function startFixture() {
         if (!res.destroyed) res.end("data: [DONE]\n\n");
       };
       chunk({ role: "assistant", content: "" });
-      if (last.role === "tool") {
+      if (content.includes("E2E_EXTENSION_PROVIDER")) {
+        assert(extension, "Extension-only prompt must use the extension model");
+        chunk({ content: "Extension-only provider verified." });
+        finish();
+      } else if (last.role === "tool") {
         assert.match(content, /fixture-(allowed|denied)/);
         chunk({ content: content.includes("fixture-denied") ? "Denial recorded." : "Approval recorded." });
         finish();

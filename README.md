@@ -28,7 +28,9 @@ No local HTTP server, browser fallback, custom event projection, renderer chat s
 
 The published assistant-ui/Pi versions are pinned in `package.json`; registry components under `src/renderer/upstream` are verbatim from the matching upstream commit, documented in `docs/assistant-ui-source.json` with their MIT license. Keep host-specific wiring outside those files. The offline copied-source and released-upstream CI checks are documented in [assistant-ui upgrades](docs/assistant-ui-upgrades.md). This is the same integration pattern used by [Agentilogue](https://github.com/tbrandenburg/agentilogue), without importing its application.
 
-The standalone `extensions/*` packages remain separately usable Pi extensions, not bundled or enabled automatically by Pi Desktop.
+The standalone `extensions/*` packages remain separately usable Pi extensions, not bundled or enabled automatically by Pi Desktop. Their provider-specific credential and fallback behavior is not part of the desktop backend. Install and configure them using Pi itself.
+
+Extension-registered model providers use Pi's per-session runtime. The adapter's new-thread model catalog is separate and may not list extension-only models until a session is open; see [upstream #10323](https://github.com/assistant-ui/assistant-ui/issues/10323). Pi Desktop does not duplicate provider discovery or share a mutable runtime across workspaces to work around this limitation.
 
 ## Development
 

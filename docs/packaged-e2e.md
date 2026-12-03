@@ -20,3 +20,7 @@ The deterministic test checks:
 - An actual process restart followed by reopening and continuing a generated conversation, and a second workspace rejecting its ID.
 
 The live test checks model selection, real anonymous inference and a new turn after restarting; it does not depend on a model choosing a particular tool or being slow enough to cancel. Native OS directory-dialog interaction and real account login remain manual checks. Screenshots are evidence, not a substitute for assertions. No release or merge follows automatically from passing these tests.
+
+## Extension-registered provider
+
+The deterministic packaged suite also installs a synthetic provider in the disposable global Pi extension directory. Its model and credential are absent from `models.json` and `auth.json`. The suite records whether the new-thread catalog exposes it, then selects it through the stock picker after a session is live, asserts the actual fixture request uses the extension-only model and credential, and switches back before the remaining acceptance checks. The recorded new-thread observation is diagnostic, not an assertion that the current limitation should persist. No production provider or account is contacted.
