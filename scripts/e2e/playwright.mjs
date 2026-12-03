@@ -138,8 +138,8 @@ try {
     await selectModel(extensionProvider, extensionModel, extensionName);
     assert.equal(await user().count(), 0, "Extension model must be selectable before the first message");
     await screenshot("00-extension-model-before-first-message");
-    await send("E2E_EXTENSION_PROVIDER");
-    await answer("Extension-only provider verified.");
+    await send("E2E_EXTENSION_PROVIDER_FIRST");
+    await answer("Extension-only first reply verified.");
     assert.equal(fixture.requests.at(-1).model, extensionModel);
     await screenshot("00a-extension-first-reply");
   }
@@ -161,8 +161,8 @@ try {
     // catalog entry alone is not proof of working provider authentication.
     await selectModel(extensionProvider, extensionModel, extensionName);
     await screenshot("02a-extension-model-selected");
-    await send("E2E_EXTENSION_PROVIDER");
-    await answer("Extension-only provider verified.");
+    await send("E2E_EXTENSION_PROVIDER_SWITCH");
+    await answer("Extension-only model switch verified.");
     assert.equal(fixture.requests.at(-1).model, extensionModel);
     await screenshot("02b-extension-model-reply");
     await selectModel();

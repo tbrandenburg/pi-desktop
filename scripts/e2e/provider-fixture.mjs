@@ -41,7 +41,7 @@ export async function startFixture() {
       chunk({ role: "assistant", content: "" });
       if (content.includes("E2E_EXTENSION_PROVIDER")) {
         assert(extension, "Extension-only prompt must use the extension model");
-        chunk({ content: "Extension-only provider verified." });
+        chunk({ content: content.includes("E2E_EXTENSION_PROVIDER_FIRST") ? "Extension-only first reply verified." : "Extension-only model switch verified." });
         finish();
       } else if (last.role === "tool") {
         assert.match(content, /fixture-(allowed|denied)/);
