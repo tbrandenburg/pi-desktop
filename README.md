@@ -30,7 +30,7 @@ The published assistant-ui/Pi versions are pinned in `package.json`; registry co
 
 The standalone `extensions/*` packages remain separately usable Pi extensions, not bundled or enabled automatically by Pi Desktop. Their provider-specific credential and fallback behavior is not part of the desktop backend. Install and configure them using Pi itself.
 
-Extension-registered model providers use Pi's per-session runtime. The adapter's new-thread model catalog is separate and may not list extension-only models until a session is open; see [upstream #10323](https://github.com/assistant-ui/assistant-ui/issues/10323). Pi Desktop does not duplicate provider discovery or share a mutable runtime across workspaces to work around this limitation.
+Extension-registered providers use Pi's per-session runtime. Opening the model picker in a new conversation initializes that session through assistant-ui, so extension-only models can be selected before the first message. This may create an empty thread in the sidebar. Pi Desktop does not duplicate model discovery or share a mutable runtime across workspaces. Reopening a cold session still depends on the upstream adapter's cold-thread model catalog behavior; see [#312](https://github.com/tbrandenburg/pi-desktop/issues/312).
 
 ## Development
 

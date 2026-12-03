@@ -132,6 +132,17 @@ try {
     console.log("EXTENSION_PROVIDER_NEW_THREAD_AVAILABLE", availableBeforeSession);
     await writeFile(join(out, "extension-discovery.json"), JSON.stringify({ availableBeforeSession }, null, 2) + "\n");
   }
+  if (!live) {
+    // The very first picker open must initialize the Pi session and expose
+    // the extension-only model without requiring any chat prompt.
+    await selectModel(extensionProvider, extensionModel, extensionName);
+    assert.equal(await user().count(), 0, "Extension model must be selectable before the first message");
+    await screenshot("00-extension-model-before-first-message");
+    await send("E2E_EXTENSION_PROVIDER");
+    await answer("Extension-only provider verified.");
+    assert.equal(fixture.requests.at(-1).model, extensionModel);
+    await screenshot("00a-extension-first-reply");
+  }
   await selectModel();
   await screenshot("01-model-selected");
   const first = live ? "Reply with exactly KILO_E2E_OK. Do not use tools." : "E2E_STREAM";
