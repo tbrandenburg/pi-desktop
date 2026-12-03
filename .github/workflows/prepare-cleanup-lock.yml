@@ -1,0 +1,41 @@
+name: Prepare cleanup lockfile (temporary)
+on:
+  pull_request:
+    paths: ['scripts/cleanup-package-candidate.json', '.github/workflows/prepare-cleanup-lock.yml']
+jobs:
+  resolve:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: '.nvmrc'
+      - run: |
+          cp scripts/cleanup-package-candidate.json package.json
+          npm install --package-lock-only --ignore-scripts
+          npm ci
+          npm audit --omit=dev --audit-level=low
+      - name: Export exact lockfile
+        run: |
+          node --input-type=module <<'JS'
+          import fs from 'node:fs';
+          import crypto from 'node:crypto';
+          const lock = fs.readFileSync('package-lock.json');
+          const encoded = lock.toString('base64');
+          console.log('CLEAN_LOCK_SHA256 ' + crypto.createHash('sha256').update(lock).digest('hex'));
+          console.log('CLEAN_LOCK_COUNT ' + Math.ceil(encoded.length / 4096));
+          for (let i=0;i<encoded.length;i+=4096) console.log('CLEAN_LOCK_PART ' + (i/4096) + ' ' + encoded.slice(i,i+4096));
+          JS
+      - uses: actions/upload-artifact@v7
+        with:
+          name: cleanup-lockfile
+          path: package-lock.json
+      - name: Inspect retained full quality gate
+        run: |
+          sudo apt-get update && sudo apt-get install -y ffmpeg
+          make lint
