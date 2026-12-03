@@ -1,7 +1,6 @@
 # @pi-desktop/pi-multimedia
 
-First-party pi extension, bundled with pi-desktop (see
-`electron-builder.yml`'s `extraResources`), registering `understand_audio`
+Standalone, opt-in Pi extension (not bundled or enabled by Pi Desktop), registering `understand_audio`
 and `understand_video` tools so a chat session can understand local audio
 and video files. pi-ai's `Message` schema (as of
 `@earendil-works/pi-ai@0.84.1`) has no `AudioContent`/`VideoContent` block

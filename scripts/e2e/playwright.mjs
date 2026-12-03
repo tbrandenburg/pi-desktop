@@ -14,6 +14,9 @@ const dirs = Object.fromEntries(["home", "config", "cache", "data", "agent", "wo
 const model = live ? "kilo-auto/free" : "fixture-model";
 const provider = live ? "kilo-e2e" : "fixture-e2e";
 const name = live ? "Kilo Auto Free" : "Fixture E2E";
+const extensionProvider = "fixture-extension";
+const extensionModel = "extension-only-model";
+const extensionName = "Extension-only Fixture";
 let fixture, app, page;
 let pageErrors = [];
 // Allowlist only OS launch environment; never inherit provider tokens or a real Pi profile.
@@ -63,12 +66,12 @@ async function close() {
     page = undefined;
   }
 }
-async function selectModel() {
+async function selectModel(selectedProvider = provider, selectedModel = model, selectedName = name) {
   await page.locator('[data-slot="model-selector-trigger"]').click();
-  const choice = page.locator('[data-slot="model-selector-item"]').filter({ hasText: provider + "/" + model });
+  const choice = page.locator('[data-slot="model-selector-item"]').filter({ hasText: selectedProvider + "/" + selectedModel });
   await choice.waitFor({ timeout: 30000 });
   await choice.click();
-  await page.locator('[data-slot="model-selector-trigger"]').filter({ hasText: name }).waitFor({ timeout: 15000 });
+  await page.locator('[data-slot="model-selector-trigger"]').filter({ hasText: selectedName }).waitFor({ timeout: 15000 });
 }
 async function send(prompt) {
   await composer().fill(prompt);
@@ -95,6 +98,18 @@ try {
     await copyFile(fileURLToPath(new URL("./proof-confirm.ts", import.meta.url)), join(dirs.agent, "extensions", "proof-confirm.ts"));
   }
   const baseUrl = live ? "https://ai-gateway.kilo.ai/api/v1" : fixture.url;
+  if (!live) {
+    // A provider installed solely through Pi extension discovery. It never
+    // appears in models.json or auth.json; no shared ModelRuntime is injected.
+    const registration = {
+      baseUrl, api: "openai-completions", apiKey: "fixture-extension-key",
+      models: [{ id: extensionModel, name: extensionName, reasoning: false,
+        input: ["text"], contextWindow: 32768, maxTokens: 1024,
+        cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 } }],
+    };
+    await writeFile(join(dirs.agent, "extensions", "proof-provider.ts"),
+      "export default function(pi) { pi.registerProvider(" + JSON.stringify(extensionProvider) + ", " + JSON.stringify(registration) + "); }\n");
+  }
   await writeFile(join(dirs.agent, "models.json"), JSON.stringify({ providers: {
     [provider]: { baseUrl, api: "openai-completions",
       models: [{ id: model, name, reasoning: false, input: ["text"], contextWindow: 32768, maxTokens: 1024,
@@ -109,6 +124,25 @@ try {
     retry: { enabled: false }, defaultTools: live ? [] : ["proof_confirm"],
   }));
   await launch(dirs.workspace);
+  if (!live) {
+    // Characterize the new-thread catalog without asserting the current
+    // limitation as desired behavior. This evidence can improve upstream.
+    const initial = await page.evaluate(() => window.pi.client.getAvailableModels());
+    const availableBeforeSession = initial.some(m => m.provider === extensionProvider && m.modelId === extensionModel);
+    console.log("EXTENSION_PROVIDER_NEW_THREAD_AVAILABLE", availableBeforeSession);
+    await writeFile(join(out, "extension-discovery.json"), JSON.stringify({ availableBeforeSession }, null, 2) + "\n");
+  }
+  if (!live) {
+    // The very first picker open must initialize the Pi session and expose
+    // the extension-only model without requiring any chat prompt.
+    await selectModel(extensionProvider, extensionModel, extensionName);
+    assert.equal(await user().count(), 0, "Extension model must be selectable before the first message");
+    await screenshot("00-extension-model-before-first-message");
+    await send("E2E_EXTENSION_PROVIDER_FIRST");
+    await answer("Extension-only first reply verified.");
+    assert.equal(fixture.requests.at(-1).model, extensionModel);
+    await screenshot("00a-extension-first-reply");
+  }
   await selectModel();
   await screenshot("01-model-selected");
   const first = live ? "Reply with exactly KILO_E2E_OK. Do not use tools." : "E2E_STREAM";
@@ -123,6 +157,15 @@ try {
     assert.equal(await assistant().locator("strong").filter({ hasText: "Verified markdown" }).count(), 1);
     await send("E2E_FOLLOWUP");
     await answer("Follow-up fixture verified.");
+    // Real stock picker, live session runtime, actual provider request. A
+    // catalog entry alone is not proof of working provider authentication.
+    await selectModel(extensionProvider, extensionModel, extensionName);
+    await screenshot("02a-extension-model-selected");
+    await send("E2E_EXTENSION_PROVIDER_SWITCH");
+    await answer("Extension-only model switch verified.");
+    assert.equal(fixture.requests.at(-1).model, extensionModel);
+    await screenshot("02b-extension-model-reply");
+    await selectModel();
     for (const [prompt, button, result] of [
       ["E2E_DENY", "Deny", "Denial recorded."], ["E2E_APPROVE", "Allow", "Approval recorded."],
     ]) {
@@ -176,7 +219,7 @@ try {
     assert.deepEqual(fixture.failures, []);
     assert(fixture.requests.length >= 7);
   }
-  console.log("E2E_OK " + (live ? "real anonymous Kilo reply + restart + isolation" : "fixture auth + streaming + markdown + tools + cancellation + restart + isolation"));
+  console.log("E2E_OK " + (live ? "real anonymous Kilo reply + restart + isolation" : "fixture auth + streaming + extension provider + markdown + tools + cancellation + restart + isolation"));
 } catch (error) {
   if (page) await screenshot("failure").catch(() => {});
   // Synthetic profiles only; never export auth.json or raw provider requests.

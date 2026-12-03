@@ -1,11 +1,10 @@
 /**
- * pi-llm7 — first-party pi extension registering an optional-key LLM7 provider.
+ * pi-llm7 — standalone Pi extension registering an optional-key LLM7 provider.
  *
  * Registers provider id `llm7-free` (NOT `llm7`, to avoid colliding with
  * pi-free's own provider id) with the free `default` / `fast` selectors.
  *
- * The `llm7-status` command from #192 is retained as the cheap "is the bundled
- * extension loaded?" signal used by the packaged-app verification.
+ * The `llm7-status` command is retained for compatibility with existing installs.
  */
 import { buildLlm7ProviderConfig, LLM7_PROVIDER_ID, type Llm7ProviderConfig } from "./provider.js";
 
@@ -25,7 +24,7 @@ export default function piLlm7(pi: MinimalExtensionApi): void {
   pi.registerProvider(LLM7_PROVIDER_ID, buildLlm7ProviderConfig(process.env));
 
   pi.registerCommand("llm7-status", {
-    description: "Reports that pi-desktop's bundled pi-llm7 extension is loaded.",
+    description: "Reports that the standalone pi-llm7 extension is loaded.",
     handler: () => {
       // Intentionally a no-op: presence of this command in the command list is
       // the whole signal (#192).

@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
-import { AssistantRuntimeProvider, useAuiState } from "@assistant-ui/react";
+import { AssistantRuntimeProvider, useAui, useAuiState } from "@assistant-ui/react";
 import {
   responseForRequest, usePiRuntime, usePiRuntimeExtras, usePiSession,
   type PiClient, type PiHostUiRequest, type PiHostUiResponse, type PiModelInfo,
@@ -51,6 +51,7 @@ function App() {
 }
 
 function ModelPicker() {
+  const aui = useAui();
   const session = usePiSession();
   const threadId = useAuiState(s => s.threadListItem.externalId ?? s.threadListItem.remoteId);
   const { setModel, setThinkingLevel, status } = usePiRuntimeExtras();
@@ -60,7 +61,9 @@ function ModelPicker() {
   useEffect(() => {
     let active = true;
     setError("");
-    void client.getAvailableModels(threadId ? { threadId } : undefined)
+    setModels([]);
+    if (!threadId) return;
+    void client.getAvailableModels({ threadId })
       .then(items => { if (active) setModels(items); })
       .catch(e => { if (active) setError(String(e)); });
     return () => { active = false; };
@@ -73,6 +76,11 @@ function ModelPicker() {
   }));
   return <div className="min-w-0">
     <ModelSelectorRoot models={options} value={selected} effort={config?.thinkingLevel}
+      onOpenChange={open => {
+        // Initialize through assistant-ui's own thread lifecycle so the picker
+        // reads Pi's real session registry, including extension providers.
+        if (open && !threadId) void aui.threadListItem.initialize().catch(e => setError(String(e)));
+      }}
       onValueChange={value => {
         const model = models.find(m => key(m) === value);
         if (model) void setModel({ provider: model.provider, modelId: model.modelId }).catch(e => setError(String(e)));
