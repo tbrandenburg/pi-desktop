@@ -69,15 +69,10 @@ jobs:
       # deps (@emnapi/*) differently depending on install context, so it produced
       # false drift on every run. `npm ci` is the robust check.
       - run: npm ci
-      # extensions/pi-multimedia's video tests shell out to a real ffmpeg to
-      # generate synthetic test fixtures and probe real seek/decode boundary
-      # behavior (issue #234) -- ubuntu-latest runners do not ship ffmpeg by
-      # default.
-      - run: sudo apt-get update && sudo apt-get install -y ffmpeg
       - run: make audit
       - run: npm run probe
       # Run the complete retained lint, lockstep, coverage and duration gate
-      # in one test pass (including the independent extension tests).
+      # in one test pass.
       - run: make lint
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -133,7 +128,7 @@ jobs:
           node --input-type=module <<'JS'
           import fs from 'node:fs';
           import crypto from 'node:crypto';
-          for (const [prefix, path] of [['SMOKE_PNG', 'smoke-artifacts/startup.png'], ['SMOKE_RESUME_PNG', 'smoke-artifacts/resumed.png']]) {
+          for (const [prefix, path] of [['SMOKE_PNG', 'smoke-artifacts/startup.png'], ['SMOKE_RESUME_PNG', 'smoke-artifacts/resumed.png'], ['README_PNG', 'e2e-artifacts/00a-extension-first-reply.png']]) {
             if (!fs.existsSync(path)) continue;
             const png = fs.readFileSync(path);
             const encoded = png.toString('base64');

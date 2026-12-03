@@ -1,57 +1,291 @@
+<div align="center">
+
+<img src="assets/icon.png" width="96" height="96" alt="Pi Desktop icon" />
+
 # Pi Desktop
 
-A standalone Electron desktop host for [Pi](https://github.com/earendil-works/pi) and [assistant-ui](https://github.com/assistant-ui/assistant-ui).
+**A portable AI agent desktop app for everyone — no vendor lock-in, no dev tools required.**
 
-Pi Desktop integrates upstream software rather than implementing a second agent, chat runtime or provider catalog.
+[![CI](https://github.com/tbrandenburg/pi-desktop/actions/workflows/ci.yml/badge.svg)](https://github.com/tbrandenburg/pi-desktop/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/tbrandenburg/pi-desktop)](https://github.com/tbrandenburg/pi-desktop/releases/latest)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+[![Node](https://img.shields.io/badge/node-%3E%3D22.19-brightgreen)](.nvmrc)
+[![Pi](https://img.shields.io/badge/Pi-1.7.0-blue)](https://github.com/earendil-works/pi)
+[![assistant-ui](https://img.shields.io/badge/assistant--ui-0.15.38-blue)](https://github.com/assistant-ui/assistant-ui)
+[![Electron](https://img.shields.io/badge/electron-45-9feaf9?logo=electron&logoColor=black)](package.json)
+[![PRs Welcome](https://img.shields.io/badge/PRs-welcome-brightgreen.svg)](CONTRIBUTING.md)
 
-## Use
+[Getting Started](#getting-started) •
+[Features](#features) •
+[Configuration](#configuration) •
+[Philosophy](#philosophy) •
+[Architecture](#architecture) •
+[Scripts](#scripts) •
+[Contributing](#contributing) •
+[Releases](https://github.com/tbrandenburg/pi-desktop/releases)
 
-- Install the packaged application from [Releases](https://github.com/tbrandenburg/pi-desktop/releases).
-- Choose a workspace in the native directory picker, or launch `pi-desktop /path/to/workspace`.
-- Configure model credentials and defaults using Pi's normal CLI/configuration (including existing Pi auth and models files). The desktop does not keep a separate API-key store.
-- Start a conversation or select an existing Pi session from the sidebar. Use File → Open Workspace to switch workspaces (active runs are stopped).
-- Choose a model in the composer, send a message, or use the stop button to cancel. Pi extension questions are handled through the assistant-ui tool approval UI or a small free-standing host question surface.
+</div>
 
-Pi's session files remain the durable conversation store. The desktop does not migrate old desktop-only API-key settings. The current upstream adapter's archive state is process-local; persistent archiving is not part of this MVP. Pi tools execute with the application's OS permissions; workspace scoping is session authorization, not a filesystem sandbox or a universal tool approval policy.
+---
+
+> [!NOTE]
+> 🧪 **Young project, moving fast.** Pi Desktop is under active, early-stage
+> development — expect rough edges and breaking changes between releases
+> while things settle. We're optimistic about where this is headed (and
+> having a lot of geeky fun building it) — feedback and issues are very
+> welcome, just don't wire it into anything mission-critical yet.
+>
+> 💬 **Feedback very welcome.** Drop rough edges, missing pieces, or "this
+> almost worked for me" moments in the
+> [feedback thread](https://github.com/tbrandenburg/pi-desktop/discussions/80) —
+> no need for a formal bug report if it's not quite one yet.
+
+Pi Desktop is a downloadable, double-click desktop app that runs a real
+**agent** — not just a chat box — built on
+[Pi](https://github.com/earendil-works/pi), [assistant-ui](https://github.com/assistant-ui/assistant-ui)
+and [Electron](https://www.electronjs.org/).
+
+Use the same models, tools, extensions, skills, credentials and conversations
+as the Pi CLI, with a graphical chat interface, searchable model picker,
+streaming Markdown and one-click cancellation.
+
+**No vendor lock-in.** Choose from Pi's supported providers, custom API
+endpoints or your own provider extensions. Pi Desktop does not implement
+another agent runtime or provider catalog.
+
+<div align="center">
+
+<img src="assets/screenshot.png" alt="Pi Desktop running a real packaged chat with streaming Markdown and a model picker" width="850" />
+
+<sub>Actual packaged application, captured with an isolated deterministic test provider.</sub>
+
+<br />
+
+[**Download Pi Desktop**](https://github.com/tbrandenburg/pi-desktop/releases/latest)
+
+</div>
+
+## Features
+
+### Present
+
+- **Any model, any provider** 🌐 — Use Pi's built-in model catalog, custom
+  endpoints in `models.json`, and providers registered by Pi extensions.
+  The desktop uses existing Pi credentials rather than a separate key store.
+- **Real agent, not just chat** 🤖 — Pi's native agent loop and configured
+  tools, including reading, editing, writing and running commands.
+  Extension confirmation requests are shown in the UI.
+- **Streaming conversation** 💬 — assistant-ui provides streaming Markdown,
+  code blocks, conversation history, model selection and cancellation.
+- **Resumable sessions** 💾 — Pi's normal JSONL conversation files,
+  scoped to a selected workspace and reopened after restart.
+- **Your Pi setup** 🧩 — Native configuration, skills, prompts and
+  user-installed extensions. No desktop-specific provider plugins.
+- **Native workspace selection** 📂 — Choose a folder when starting the app
+  or switch using File → Open Workspace.
+- **Security boundary** 🔒 — Sandboxed renderer, validated IPC and
+  workspace-scoped session access. Pi project trust controls project
+  resource loading.
+- **No dev tools required** 📦 — Prebuilt Linux, Windows and macOS downloads.
+
+### Planned
+
+- Improve compatibility with Pi's extension UI and model restoration.
+- Resolve conversation title refresh and persistent archiving upstream.
+- Expand cross-platform and real account authentication acceptance testing.
+
+## Getting started
+
+**Just want to run the app?** Download the latest available build from
+[Releases](https://github.com/tbrandenburg/pi-desktop/releases/latest).
+
+| Platform | Download |
+| --- | --- |
+| Linux (x64) | AppImage |
+| Windows (x64) | Portable executable |
+| macOS (Intel / Apple Silicon) | Universal DMG or ZIP |
+
+On Linux, make the AppImage executable and launch it. Some distributions
+require FUSE (`libfuse2` or `libfuse2t64`). On macOS, builds are currently
+unsigned; consult the release notes and your OS security policy.
+
+This README describes the current development branch; individual release notes
+list the features available in each published version.
+
+Choose a workspace, open the model picker, select a configured model and
+start chatting. If you already use Pi, configure authentication with the
+normal Pi CLI and reuse that profile. A fresh setup needs an available
+provider; no paid or free account is provisioned automatically.
+
+**Want to build or hack on it?**
+
+Use Node 24 (see [`.nvmrc`](.nvmrc)).
+
+```bash
+npm ci
+npm run dev
+```
+
+This builds and launches the actual Electron app. There is no dev web server
+or browser bridge.
+
+> Prefer `make`? `make install && make run` does the same thing.
+
+## Configuration
+
+**Configure Pi, not Pi Desktop.** The app uses the normal
+[Pi agent configuration](https://pi.dev), including:
+
+| Location | Purpose |
+| --- | --- |
+| `~/.pi/agent/auth.json` | Existing provider credentials |
+| `~/.pi/agent/models.json` | Additional providers and models |
+| `~/.pi/agent/settings.json` | Defaults and installed packages |
+| `~/.pi/agent/extensions/` | Global extensions |
+| `~/.pi/agent/skills/` | Skills |
+| `~/.pi/agent/prompts/` | Prompt templates |
+| `~/.pi/agent/sessions/` | Persistent conversation history |
+| `<workspace>/.pi/` | Project-local resources, subject to project trust |
+
+Use `PI_CODING_AGENT_DIR` to select an alternative Pi profile. Install
+extensions using the normal Pi CLI, then restart Pi Desktop. Providers
+registered by extensions are discoverable when the model picker initializes
+a new session. This can create an empty conversation in the sidebar.
+
+> [!IMPORTANT]
+> Pi tools and extensions run with your operating-system permissions.
+> Workspace selection is session authorization, **not a filesystem sandbox**.
+> Not every tool call requires confirmation. Pi's native trust store and
+> global policy govern project-local resources in the current development
+> version. See [project trust](docs/project-trust.md) and
+> [Pi security](https://github.com/earendil-works/pi/blob/v1.7.0/packages/coding-agent/docs/security.md).
+> Install only extensions you trust.
+
+## Philosophy
+
+Following the same principle as the [Pi project](https://github.com/earendil-works/pi)
+it's built on: a small, deliberately-bounded feature set, made robust and
+stable, beats a sprawling one that's merely "done."
+
+- **Integrate, don't reimplement.** Pi owns providers, authentication,
+  tools, extensions, sessions and the agent loop. assistant-ui owns chat,
+  rendering, composer, thread list and model picker.
+- **One runtime path.** A standalone Electron application, using the
+  published assistant-ui Pi adapter. No parallel web or agent mode.
+- **Grow by hardening, not by adding.** New surface area must be justified
+  and tested against the real packaged app.
+- **Keep the stack clean.** Provider- and tool-specific extensions belong
+  outside the desktop application. Use Pi's standard extension system.
 
 ## Architecture
 
 ```text
-Electron renderer (upstream assistant-ui + usePiRuntime)
-     │ typed, validated contextBridge / IPC
-Electron main (workspace authorization + createPiNodeClient)
-     │
-Pi SDK (auth, models, extensions, tools, sessions)
+assistant-ui renderer
+    │  typed contextBridge / IPC
+Electron main process
+    │  workspace authorization + @assistant-ui/react-pi/node
+Pi SDK
+    └─ models, auth, tools, extensions, sessions
 ```
 
-No local HTTP server, browser fallback, custom event projection, renderer chat store, or desktop credential manager. No Next.js, Bun, Assistant Cloud or multi-agent layer.
+```text
+src/
+├── main/          Electron lifecycle, project trust, workspace authorization
+├── preload/       Narrow, typed IPC transport
+└── renderer/      Small React host + verbatim assistant-ui registry components
+```
 
-The published assistant-ui/Pi versions are pinned in `package.json`; registry components under `src/renderer/upstream` are verbatim from the matching upstream commit, documented in `docs/assistant-ui-source.json` with their MIT license. Keep host-specific wiring outside those files. The offline copied-source and released-upstream CI checks are documented in [assistant-ui upgrades](docs/assistant-ui-upgrades.md). This is the same integration pattern used by [Agentilogue](https://github.com/tbrandenburg/agentilogue), without importing its application.
+No custom agent runtime, renderer chat store, HTTP server or credential
+manager. The renderer cannot directly import Node or Pi's Node APIs.
 
-The standalone `extensions/*` packages remain separately usable Pi extensions, not bundled or enabled automatically by Pi Desktop. Their provider-specific credential and fallback behavior is not part of the desktop backend. Install and configure them using Pi itself.
+The copied UI components are pinned byte-for-byte to the released upstream
+commit, with automated source drift and upstream release checks. See
+[assistant-ui upgrades](docs/assistant-ui-upgrades.md) and [AGENTS.md](AGENTS.md).
 
-Extension-registered providers use Pi's per-session runtime. Opening the model picker in a new conversation initializes that session through assistant-ui, so extension-only models can be selected before the first message. This may create an empty thread in the sidebar. Pi Desktop does not duplicate model discovery or share a mutable runtime across workspaces. Reopening a cold session still depends on the upstream adapter's cold-thread model catalog behavior; see [#312](https://github.com/tbrandenburg/pi-desktop/issues/312).
+## Scripts
 
-## Development
+| Command | Description |
+| --- | --- |
+| `make install` | Install locked dependencies |
+| `make run` / `make stop` | Start / stop the desktop |
+| `make test` | Run unit and integration tests |
+| `make lint` / `make check` | Typecheck, lint, lockstep, coverage and duration checks |
+| `make audit` | Production dependency audit |
+| `make build` | Build renderer and main |
+| `make pack` | Build unpacked production app |
+| `make dist-linux` | Linux AppImage |
+| `make dist-win` | Windows packaging |
+| `make dist-mac` | Universal macOS DMG/ZIP |
+| `make e2e-packaged` | Real packaged Playwright acceptance (Linux/Xvfb) |
+| `make e2e-kilo` | Live anonymous free-model acceptance (Linux/Xvfb) |
+| `make clean` | Remove build artifacts and dependencies |
 
-Use the Node version from `.nvmrc` and npm.
+Run `make help` for the full list, including launch and release targets.
 
-```sh
-npm ci
+<details>
+<summary>Equivalent plain npm scripts</summary>
+
+```bash
 npm run check
-make audit
-make test
-npm run probe
+npm test
+npm run build
 npm run pack
-make run
+npm run dist:linux
+npm run dist:mac
 ```
 
-`make run` builds and launches the real Electron app (no dev HTTP server). `make dist-linux`, `make dist-mac` and `make dist-win` retain the existing packaging targets. See `AGENTS.md` for safety and validation rules.
+</details>
 
-## Verification
+## Testing the packaged app
 
-The CI pipeline keeps the production dependency audit, typecheck, test-duration guard and independent real packaged Linux UI smoke. The SDK probe uses real Pi + adapter with a deterministic provider fixture (not real credentials); the packaged CDP smoke uses an isolated profile, verifies startup, persisted session rendering, IPC authorization, and no exposed Node globals, and captures screenshots. The required Playwright suite adds end-to-end fixture streaming, tool approvals, cancellation and restart. A separate live Kilo free-model lane exercises anonymous inference. See [packaged E2E](docs/packaged-e2e.md). Run `make pack` followed by `make e2e-packaged` or `make e2e-kilo` on Linux. For real account authentication, use a dedicated local Pi test profile and the normal packaged app; do not copy credentials into CI.
+The project tests the actual production Electron application, not only
+a browser mock or unit tests.
+
+```bash
+make check
+make audit
+npm run probe
+make pack
+make e2e-packaged  # Linux, with Xvfb
+```
+
+Mandatory CI verifies packaged startup, session isolation, persistence,
+streaming, model selection (including extension-only providers), tool
+confirmations and cancellation. The separate live Kilo free-model lane
+checks real inference without account credentials.
+
+See [packaged E2E](docs/packaged-e2e.md) for reproduction and screenshots.
+
+<details>
+<summary>Current limitations</summary>
+
+- The desktop does not provide its own login UI; use Pi's authentication
+  setup. Existing desktop-only credentials from older versions are not migrated.
+- Archive state is process-local in the current adapter.
+- Extension-only model restoration and cold-thread catalog refresh remain
+  [tracked upstream/in integration](https://github.com/tbrandenburg/pi-desktop/issues/312).
+- Terminal-specific extension UI is not fully supported.
+- Linux packaged behavior is continuously tested; Windows/macOS builds are
+  not equivalent to full runtime acceptance on those platforms.
+
+</details>
+
+## Contributing
+
+Contributions are welcome. See [CONTRIBUTING.md](CONTRIBUTING.md) for
+development setup and testing guidelines. Found a bug or have an idea?
+[Open an issue](https://github.com/tbrandenburg/pi-desktop/issues/new/choose)
+using the bug report or feature request template.
+
+## Acknowledgments
+
+Pi Desktop is an integration of [Pi](https://pi.dev),
+[assistant-ui](https://github.com/assistant-ui/assistant-ui) and
+[Electron](https://www.electronjs.org/). Credit for the agent runtime and
+model ecosystem goes to Pi's maintainers, and for the chat interface to
+assistant-ui's maintainers. This repository adds the desktop host,
+secure IPC boundary, packaging and integration tests.
 
 ## License
 
-MIT. Copied upstream components retain their upstream license.
+[MIT](LICENSE). Copied upstream components retain their upstream license.

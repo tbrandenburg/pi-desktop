@@ -138,8 +138,9 @@ try {
     await selectModel(extensionProvider, extensionModel, extensionName);
     assert.equal(await user().count(), 0, "Extension model must be selectable before the first message");
     await screenshot("00-extension-model-before-first-message");
-    await send("E2E_EXTENSION_PROVIDER_FIRST");
-    await answer("Extension-only first reply verified.");
+    await send("Show me a small Python example for reading a JSON file.");
+    await answer("No third-party packages are needed.");
+    assert.equal(await assistant().locator("pre").filter({ hasText: "json.load(file)" }).count(), 1);
     assert.equal(fixture.requests.at(-1).model, extensionModel);
     await screenshot("00a-extension-first-reply");
   }

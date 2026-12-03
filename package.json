@@ -8,9 +8,6 @@
   "license": "MIT",
   "main": "dist-main/main/index.mjs",
   "type": "commonjs",
-  "workspaces": [
-    "extensions/*"
-  ],
   "engines": {
     "node": ">=22.19.0"
   },
@@ -19,15 +16,14 @@
     "dev": "npm run build && electron .",
     "build:renderer": "vite build",
     "build:main": "node -e \"require('node:fs').rmSync('dist-main',{recursive:true,force:true})\" && tsc -p tsconfig.build.json",
-    "build:extensions": "npm run build --workspaces --if-present",
     "build": "npm run build:renderer && npm run build:main",
     "pack": "npm run build && electron-builder --dir",
     "dist": "npm run build && electron-builder",
     "dist:linux": "npm run build && APPIMAGE_EXTRACT_AND_RUN=1 electron-builder --linux AppImage",
     "dist:mac": "npm run build && electron-builder --mac dmg zip --universal",
-    "check": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p tsconfig.main.json && npm run check --workspaces --if-present",
-    "lint:oxlint": "oxlint . extensions",
-    "test": "npm test --workspaces --if-present && vitest run",
+    "check": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p tsconfig.main.json",
+    "lint:oxlint": "oxlint .",
+    "test": "vitest run",
     "cdp": "tsx scripts/cdp-drive.mts",
     "check:test-ratio": "bash scripts/check-test-ratio.sh",
     "check:pi-lockstep": "node scripts/check-pi-lockstep.mjs",
