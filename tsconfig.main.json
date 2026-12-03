@@ -1,9 +1,11 @@
 {
   "compilerOptions": {
     "target": "ES2022",
-    "lib": ["ES2022"],
-    "module": "CommonJS",
-    "moduleResolution": "Bundler",
+    "lib": [
+      "ES2022"
+    ],
+    "module": "NodeNext",
+    "moduleResolution": "NodeNext",
     "resolveJsonModule": true,
     "esModuleInterop": true,
     "skipLibCheck": true,
@@ -13,5 +15,8 @@
     "outDir": "dist-main",
     "rootDir": "src"
   },
-  "include": ["src/main", "src/preload", "src/shared"]
+  "include": [
+    "src/main",
+    "src/preload"
+  ]
 }

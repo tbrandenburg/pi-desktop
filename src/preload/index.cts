@@ -1,0 +1,46 @@
+import { contextBridge, ipcRenderer } from "electron";
+import type { PiClient, PiClientEvent } from "@assistant-ui/react-pi" with { "resolution-mode": "import" };
+
+const invoke = <K extends Exclude<keyof PiClient, "subscribe">>(name: K) =>
+  (...args: Parameters<PiClient[K]>): ReturnType<PiClient[K]> =>
+    ipcRenderer.invoke("pi:" + name, ...args) as ReturnType<PiClient[K]>;
+
+let nextSubscription = 0;
+const client: PiClient = {
+  listThreads: invoke("listThreads"),
+  createThread: invoke("createThread"),
+  getThread: invoke("getThread"),
+  sendMessage: invoke("sendMessage"),
+  cancelRun: invoke("cancelRun"),
+  clearQueue: invoke("clearQueue"),
+  getAvailableModels: invoke("getAvailableModels"),
+  setModel: invoke("setModel"),
+  setThinkingLevel: invoke("setThinkingLevel"),
+  renameThread: invoke("renameThread"),
+  archiveThread: invoke("archiveThread"),
+  unarchiveThread: invoke("unarchiveThread"),
+  deleteThread: invoke("deleteThread"),
+  respondToHostUiRequest: invoke("respondToHostUiRequest"),
+  subscribe(threadId, listener, options) {
+    const key = String(++nextSubscription);
+    let active = true;
+    const receive = (_event: unknown, subscription: string, event: PiClientEvent) => {
+      if (active && subscription === key) listener(event);
+    };
+    ipcRenderer.on("pi:event", receive);
+    void ipcRenderer.invoke("pi:subscribe", key, threadId, options).catch((error: unknown) => {
+      if (active) listener({ type: "error", error: String(error), threadId, seq: 0 });
+    });
+    return () => {
+      if (!active) return;
+      active = false;
+      ipcRenderer.removeListener("pi:event", receive);
+      void ipcRenderer.invoke("pi:unsubscribe", key).catch(console.error);
+    };
+  },
+};
+contextBridge.exposeInMainWorld("pi", {
+  client,
+  workspace: () => ipcRenderer.invoke("pi:workspace"),
+  version: () => ipcRenderer.invoke("pi:version"),
+});

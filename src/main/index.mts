@@ -1,0 +1,137 @@
+import { app, BrowserWindow, dialog, ipcMain, Menu, type IpcMainInvokeEvent } from "electron";
+import { realpath, stat } from "node:fs/promises";
+import { dirname, join, resolve } from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
+import { createPiNodeClient, getPiThreadSupervisor } from "@assistant-ui/react-pi/node";
+import { z } from "zod";
+import { createWorkspaceHandlers } from "./workspace-client.mjs";
+
+async function selectWorkspace() {
+  const arg = process.argv[app.isPackaged ? 1 : 2];
+  if (arg && !arg.startsWith("-")) {
+    const path = await realpath(resolve(arg)).catch(() => undefined);
+    if (path && (await stat(path)).isDirectory()) return path;
+  }
+  const picked = await dialog.showOpenDialog({ properties: ["openDirectory"] });
+  return picked.canceled ? undefined : await realpath(picked.filePaths[0]!);
+}
+
+// Electron ESM must finish evaluating before the ready event is emitted.
+void app.whenReady().then(async () => {
+  const workspace = await selectWorkspace();
+  if (!workspace) { app.quit(); return; }
+  await start(workspace);
+}).catch((error: unknown) => {
+  console.error("Pi Desktop startup failed", error);
+  app.exit(1);
+});
+
+async function start(workspace: string) {
+  const agentDir = process.env.PI_CODING_AGENT_DIR;
+  const pi = createPiNodeClient({ workspacePath: workspace, ...(agentDir ? { agentDir } : {}) });
+  const here = dirname(fileURLToPath(import.meta.url));
+  const entry = join(here, "../../dist-renderer/index.html");
+  const win = new BrowserWindow({
+    title: "Pi Desktop", width: 1100, height: 760,
+    webPreferences: {
+      preload: join(here, "../preload/index.cjs"),
+      contextIsolation: true, sandbox: true, nodeIntegration: false,
+    },
+  });
+  win.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
+  win.webContents.on("will-navigate", (event) => event.preventDefault());
+  win.webContents.session.setPermissionRequestHandler((_contents, _permission, callback) => callback(false));
+  win.webContents.session.setPermissionCheckHandler(() => false);
+  const assertSender = (event: IpcMainInvokeEvent) => {
+    if (event.sender !== win.webContents ||
+        event.senderFrame !== win.webContents.mainFrame ||
+        event.senderFrame.url !== pathToFileURL(entry).href) {
+      throw new Error("Untrusted IPC sender");
+    }
+  };
+  const id = z.string().min(1);
+  const { handlers, owned, cancelAll } = createWorkspaceHandlers(pi, workspace);
+  // Explicit PiClient method allowlist, not a general-purpose invoke bridge.
+  for (const [name, handler] of Object.entries(handlers)) {
+    ipcMain.handle("pi:" + name, (event, ...args: unknown[]) => {
+      assertSender(event);
+      return (handler as (...args: unknown[]) => unknown)(...args);
+    });
+  }
+  ipcMain.handle("pi:workspace", (event) => { assertSender(event); return workspace; });
+
+  const subscriptions = new Map<string, { stop?: () => void }>();
+  const unsubscribe = (key: string) => {
+    subscriptions.get(key)?.stop?.();
+    subscriptions.delete(key);
+  };
+  const clearSubscriptions = () => {
+    for (const key of subscriptions.keys()) unsubscribe(key);
+  };
+  ipcMain.handle("pi:subscribe", async (event, rawKey, threadId, options) => {
+    assertSender(event);
+    const key = id.parse(rawKey);
+    const parsed = z.object({ includeSnapshot: z.boolean().optional() }).strict().optional().parse(options);
+    if (subscriptions.has(key)) throw new Error("Duplicate subscription");
+    const record: { stop?: () => void } = {};
+    subscriptions.set(key, record);
+    try {
+      await owned(threadId);
+      if (subscriptions.get(key) !== record) return; // unsubscribed during authorization
+      record.stop = pi.subscribe(threadId, (value) => {
+        if (subscriptions.get(key) === record && !win.isDestroyed()) {
+          win.webContents.send("pi:event", key, value);
+        }
+      }, parsed);
+    } catch (error) {
+      if (subscriptions.get(key) === record) unsubscribe(key);
+      throw error;
+    }
+  });
+  ipcMain.handle("pi:unsubscribe", (event, key) => {
+    assertSender(event);
+    unsubscribe(id.parse(key));
+  });
+  win.webContents.on("did-start-loading", clearSubscriptions);
+  win.webContents.on("render-process-gone", clearSubscriptions);
+  win.webContents.on("destroyed", clearSubscriptions);
+
+  ipcMain.handle("pi:version", (event) => { assertSender(event); return app.getVersion(); });
+
+  // One workspace per process. Native selection, never an arbitrary renderer path.
+  Menu.setApplicationMenu(Menu.buildFromTemplate([
+    ...(process.platform === "darwin" ? [{ role: "appMenu" as const }] : []),
+    { label: "File", submenu: [
+      { label: "Open Workspace…", accelerator: "CmdOrCtrl+O", click: async () => {
+        const picked = await dialog.showOpenDialog(win, { properties: ["openDirectory"] });
+        if (picked.canceled) return;
+        const next = await realpath(picked.filePaths[0]!);
+        if (next === workspace) return;
+        const confirm = await dialog.showMessageBox(win, {
+          type: "question", buttons: ["Switch workspace", "Cancel"], defaultId: 1, cancelId: 1,
+          message: "Switch workspace? Active runs in this window will stop.",
+        });
+        if (confirm.response !== 0) return;
+        app.relaunch({ args: app.isPackaged ? [next] : [app.getAppPath(), next] });
+        app.quit();
+      }},
+      { role: "quit" },
+    ]},
+    { role: "editMenu" },
+    { label: "View", submenu: [{ role: "resetZoom" }, { role: "zoomIn" }, { role: "zoomOut" }, { role: "togglefullscreen" }] },
+  ]));
+  app.on("window-all-closed", () => app.quit());
+  let quitting = false;
+  app.on("before-quit", (event) => {
+    if (quitting) return;
+    event.preventDefault();
+    quitting = true;
+    clearSubscriptions();
+    void cancelAll().catch(console.error)
+      .then(() => getPiThreadSupervisor().dispose())
+      .catch(console.error).finally(() => app.quit());
+  });
+  win.webContents.on("preload-error", (_event, _path, error) => console.error("Preload failed", error));
+  win.webContents.on("did-fail-load", (_event, code, description) => console.error("Renderer load failed", code, description));
+  await win.loadFile(entry);
+}

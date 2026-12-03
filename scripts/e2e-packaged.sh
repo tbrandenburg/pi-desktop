@@ -76,7 +76,7 @@ rm -rf "$USER_DATA_DIR"
 : > "$LOGFILE"
 printf 'E2E port=%s app=%s log=%s screenshot=%s\n' "$PORT" "$APPIMAGE" "$LOGFILE" "$SCREENSHOT"
 
-setsid env DISPLAY="$DISPLAY_VALUE" nohup "$APPIMAGE" \
+setsid env DISPLAY="$DISPLAY_VALUE" nohup "$APPIMAGE" "${E2E_WORKSPACE:-$ROOT_DIR}" \
   --no-sandbox --disable-gpu --remote-debugging-port="$PORT" \
   --user-data-dir="$USER_DATA_DIR" \
   >"$LOGFILE" 2>&1 < /dev/null &

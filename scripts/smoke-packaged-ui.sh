@@ -37,7 +37,7 @@ trap 'exit 130' INT
 trap 'exit 143' TERM
 : > "$OUT/electron.log"
 : > "$OUT/smoke.log"
-rm -f "$OUT/startup.png"
+rm -f "$OUT/startup.png" "$OUT/resumed.png"
 [[ -x "$APP" ]] || { echo "Missing packaged executable: $APP" | tee -a "$OUT/smoke.log"; exit 1; }
 
 mkdir -p "$PROFILE"/{home,config,cache,data,agent,workspace,user-data}
@@ -47,7 +47,8 @@ export XDG_CONFIG_HOME="$PROFILE/config"
 export XDG_CACHE_HOME="$PROFILE/cache"
 export XDG_DATA_HOME="$PROFILE/data"
 export PI_CODING_AGENT_DIR="$PROFILE/agent"
-unset PI_DESKTOP_WEB_BRIDGE PI_DESKTOP_WEB_BRIDGE_HEADLESS PI_DESKTOP_WEB_BRIDGE_PORT VITE_DEV_SERVER_URL
+export PI_POC_WORKSPACE="$PROFILE/workspace" PI_OFFLINE=1
+
 # No provider secrets are supplied by CI. Do not copy any existing auth files.
 for candidate in $(shuf -i 9222-9399 -n 40); do
   if ! ss -ltnH "sport = :$candidate" | grep -q .; then
@@ -77,4 +78,22 @@ if ! timeout 75s ./node_modules/.bin/tsx scripts/cdp-drive.ts "$PORT" smoke "$OU
   exit 1
 fi
 [[ -s "$OUT/startup.png" ]] || { echo "Screenshot missing" | tee -a "$OUT/smoke.log"; exit 1; }
+# The clean profile assertion still runs first. Verify Pi's on-disk auth store
+# has no credentials; never ask the renderer to read secret material.
+node --input-type=module -e 'import fs from "node:fs"; import assert from "node:assert/strict"; const f=process.env.PI_CODING_AGENT_DIR+"/auth.json"; if(fs.existsSync(f)) assert.equal(Object.keys(JSON.parse(fs.readFileSync(f,"utf8"))).length,0)'
+# A separate process opens a seeded local and foreign session using real Pi.
+kill -TERM -- "-$PID" 2>/dev/null || true
+for _ in {1..20}; do kill -0 "$PID" 2>/dev/null || break; sleep 0.1; done
+kill -KILL -- "-$PID" 2>/dev/null || true
+wait "$PID" 2>/dev/null || true
+PID=
+node scripts/adapter-probe.mjs --seed
+setsid "$APP" "$PROFILE/workspace" --no-sandbox --disable-gpu \
+  --remote-debugging-address=127.0.0.1 --remote-debugging-port="$PORT" \
+  --user-data-dir="$PROFILE/user-data" >> "$OUT/electron.log" 2>&1 < /dev/null &
+PID=$!
+timeout 45s ./node_modules/.bin/tsx scripts/cdp-drive.ts "$PORT" ready 30000 >> "$OUT/smoke.log" 2>&1
+timeout 35s node scripts/packaged-probe.mjs "$PORT" | tee -a "$OUT/smoke.log"
+timeout 15s ./node_modules/.bin/tsx scripts/cdp-drive.ts "$PORT" screenshot "$OUT/resumed.png" >> "$OUT/smoke.log" 2>&1
+[[ -s "$OUT/resumed.png" ]]
 cat "$OUT/smoke.log"

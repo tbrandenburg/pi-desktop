@@ -1,0 +1,2 @@
+# Registry files must retain upstream LF bytes on every checkout.
+src/renderer/upstream/** text eol=lf

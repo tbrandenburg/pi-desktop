@@ -6,7 +6,7 @@ SHELL := /bin/bash
 # even within the same `make` invocation (e.g. `make release-patch`).
 VERSION = $(shell node -p "require('./package.json').version")
 
-.PHONY: help install run run-web stop test lint check audit build build-renderer build-main clean \
+.PHONY: assistant-ui-drift-check assistant-ui-upstream-check help install run stop test lint check audit build build-renderer build-main clean \
         dist dist-linux dist-win dist-mac pack \
         run-bundled run-linux run-win run-mac \
         e2e-packaged e2e-stop \
@@ -19,9 +19,6 @@ help:
 	@echo "Available targets:"
 	@echo "  make install     Install all dependencies"
 	@echo "  make run         Start app in dev mode (renderer + main + electron)"
-	@echo "  make run-web     Start dev mode with the opt-in local web bridge"
-	@echo "                   (issue #228): no Electron window, plain browser tab"
-	@echo "                   at the printed Vite URL talks to the real backend"
 	@echo "  make stop        Kill any running dev/electron processes"
 	@echo "  make test        Run unit tests (vitest); warns on duration budget"
 	@echo "                   overruns (90s local / 150s CI total, 1s node-env"
@@ -70,25 +67,17 @@ help:
 install:
 	npm install
 
-## Start service in dev mode (rebuilds extensions/* dist/ first, see #246)
+## Build and launch the Electron app
 run:
 	@bash scripts/run-with-sandbox-check.sh dev
 
-## Start dev mode with the opt-in local web bridge (issue #228): no Electron
-## window, so a plain browser tab at the printed Vite dev server URL talks to
-## the real backend instead of the fake bridge. Stop with 'make stop'.
-## Rebuilds extensions/* dist/ first, see #246.
-run-web:
-	@bash scripts/run-with-sandbox-check.sh dev:web
-
-## Stop any running dev/electron processes started by 'make run'/'make
-## run-web' in *this* repo. Never uses a bare 'pkill -f <name>': that matches
+## Stop any running Electron processes started by 'make run' in this repo. Never uses a bare 'pkill -f <name>': that matches
 ## same-named dev servers from unrelated projects (e.g. another repo's Vite)
 ## and kills them too. Instead, only kill PIDs whose cwd resolves to this
 ## repo's directory.
 stop:
 	@repo_dir=$$(pwd); \
-	for pattern in "vite" "tsc -p tsconfig.main.json -w" "scripts/run-electron-dev.ts" "electron \."; do \
+	for pattern in "electron \."; do \
 		pgrep -f "$$pattern" 2>/dev/null | while read -r pid; do \
 			pid_cwd=$$(readlink -f "/proc/$$pid/cwd" 2>/dev/null); \
 			if [ "$$pid_cwd" = "$$repo_dir" ]; then \
@@ -106,10 +95,11 @@ test:
 ## Type-check code (renderer + main); runs oxlint; also warns on source files
 ## over 500 LOC and on test files that exceed 500 LOC or a 2:1 test:source LOC ratio
 lint:
+	npm run assistant-ui:drift-check
 	npm run check
 	npm run lint:oxlint
 	npm run check:pi-lockstep
-	@find src \( -name "*.ts" -o -name "*.tsx" \) | grep -Ev '\.test\.' | xargs wc -l | grep -v ' total$$' | awk '$$1>500{print "WARNING: " $$2 " has " $$1 " lines"}'
+	@find src -path "src/renderer/upstream" -prune -o \( -name "*.ts" -o -name "*.tsx" -o -name "*.mts" -o -name "*.cts" \) -print | grep -Ev '\.test\.' | xargs wc -l | grep -v ' total$$' | awk '$$1>500{print "WARNING: " $$2 " has " $$1 " lines"}'
 	npm run check:test-ratio
 	npm test -- --coverage --reporter=default --reporter=json --outputFile.json=/tmp/pi-desktop-test-report.json
 	bash scripts/check-coverage-ratchet.sh
@@ -325,7 +315,7 @@ install-app-linux:
 		"[Desktop Entry]" \
 		"Type=Application" \
 		"Name=Pi Desktop" \
-		"Comment=Electron + React chat app powered by pi-ai" \
+		"Comment=Pi coding agent with assistant-ui" \
 		"Exec=$$share_dir/pi-desktop.AppImage --no-sandbox %U" \
 		"Icon=$$share_dir/icon.png" \
 		"Categories=Development;" \
@@ -394,3 +384,11 @@ publish:
 release-patch: version-patch release publish
 release-minor: version-minor release publish
 release-major: version-major release publish
+
+# Verify copied components without network access or source changes.
+assistant-ui-drift-check:
+	npm run assistant-ui:drift-check
+
+# Compare the reviewed blob inventory with the latest stable release.
+assistant-ui-upstream-check:
+	npm run assistant-ui:upstream-check

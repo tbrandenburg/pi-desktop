@@ -16,6 +16,36 @@ on:
   pull_request:
 
 jobs:
+  assistant-ui-drift:
+    name: assistant-ui copied-source drift
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: '.nvmrc'
+      - run: npm run assistant-ui:drift-check
+
+  assistant-ui-upstream-diff:
+    name: assistant-ui upstream diff
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: '.nvmrc'
+      - run: make assistant-ui-upstream-check
+
   check-and-test:
     runs-on: ubuntu-latest
     # `pull-requests: write` lets scripts/check-test-duration.sh (#197) post/
@@ -46,6 +76,7 @@ jobs:
       - run: sudo apt-get update && sudo apt-get install -y ffmpeg
       - run: make audit
       - run: npm run check
+      - run: npm run probe
       # `make test` wraps `npm test` with a duration-budget check
       # (scripts/check-test-duration.sh, see issues #185/#197): soft
       # breaches surface as loud `::warning::` annotations (and, on a real
@@ -100,14 +131,14 @@ jobs:
           node --input-type=module <<'JS'
           import fs from 'node:fs';
           import crypto from 'node:crypto';
-          const path = 'smoke-artifacts/startup.png';
-          if (fs.existsSync(path)) {
+          for (const [prefix, path] of [['SMOKE_PNG', 'smoke-artifacts/startup.png'], ['SMOKE_RESUME_PNG', 'smoke-artifacts/resumed.png']]) {
+            if (!fs.existsSync(path)) continue;
             const png = fs.readFileSync(path);
             const encoded = png.toString('base64');
-            console.log('SMOKE_PNG_SHA256 ' + crypto.createHash('sha256').update(png).digest('hex'));
-            console.log('SMOKE_PNG_COUNT ' + Math.ceil(encoded.length / 2048));
+            console.log(prefix + '_SHA256 ' + crypto.createHash('sha256').update(png).digest('hex'));
+            console.log(prefix + '_COUNT ' + Math.ceil(encoded.length / 2048));
             for (let i = 0; i < encoded.length; i += 2048) {
-              console.log('SMOKE_PNG_PART ' + (i / 2048) + ' ' + encoded.slice(i, i + 2048));
+              console.log(prefix + '_PART ' + (i / 2048) + ' ' + encoded.slice(i, i + 2048));
             }
           }
           JS
