@@ -7,8 +7,9 @@ import { z } from "zod";
 import { createWorkspaceHandlers } from "./workspace-client.mjs";
 
 async function selectWorkspace() {
-  const arg = process.argv[app.isPackaged ? 1 : 2];
-  if (arg && !arg.startsWith("-")) {
+  // Electron launch switches can precede the workspace positional argument.
+  const arg = process.argv.slice(app.isPackaged ? 1 : 2).find(value => !value.startsWith("-"));
+  if (arg) {
     const path = await realpath(resolve(arg)).catch(() => undefined);
     if (path && (await stat(path)).isDirectory()) return path;
   }

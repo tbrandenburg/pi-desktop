@@ -40,7 +40,17 @@ async function launch(workspace) {
     args: [workspace, "--user-data-dir=" + dirs["user-data"], "--disable-gpu"],
     chromiumSandbox: false, env, timeout: 45000,
   });
-  page = await app.firstWindow({ timeout: 45000 });
+  try {
+    page = await app.firstWindow({ timeout: 45000 });
+  } catch (error) {
+    // Diagnostic only; do not mutate Electron state or dismiss a native picker.
+    console.error("Electron launch state:", await app.evaluate(({ app, BrowserWindow }) => ({
+      ready: app.isReady(),
+      windows: BrowserWindow.getAllWindows().length,
+      argv: process.argv,
+    })).catch(e => String(e)));
+    throw error;
+  }
   page.on("pageerror", e => pageErrors.push(e.message));
   await composer().waitFor({ state: "visible", timeout: 30000 });
   assert.equal(await page.evaluate(() => window.pi.workspace()), workspace);
