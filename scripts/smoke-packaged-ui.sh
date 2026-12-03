@@ -88,6 +88,23 @@ kill -KILL -- "-$PID" 2>/dev/null || true
 wait "$PID" 2>/dev/null || true
 PID=
 node scripts/adapter-probe.mjs --seed
+# A stored native Pi trust denial must prevent project resource loading.
+# Same valid provider registration in both locations: only the global one
+# should be present when the real packaged app creates a session.
+mkdir -p "$PROFILE/agent/extensions" "$PROFILE/workspace/.pi/extensions"
+node --input-type=module <<'JS'
+import { writeFileSync } from "node:fs";
+import { join } from "node:path";
+const workspace = process.env.PI_POC_WORKSPACE;
+const agent = process.env.PI_CODING_AGENT_DIR;
+writeFileSync(join(agent, "trust.json"), JSON.stringify({ [workspace]: false }));
+for (const [dir, provider] of [[join(agent, "extensions"), "global-trust-proof"], [join(workspace, ".pi", "extensions"), "project-trust-proof"]]) {
+  const config = { baseUrl: "https://proof.invalid", api: "openai-completions", apiKey: "fixture-not-a-secret",
+    models: [{ id: "proof-model", name: provider, reasoning: false, input: ["text"], contextWindow: 32768, maxTokens: 1024,
+      cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 } }] };
+  writeFileSync(join(dir, "trust-proof.ts"), "export default function(pi) { pi.registerProvider(" + JSON.stringify(provider) + "," + JSON.stringify(config) + "); }\n");
+}
+JS
 setsid "$APP" "$PROFILE/workspace" --no-sandbox --disable-gpu \
   --remote-debugging-address=127.0.0.1 --remote-debugging-port="$PORT" \
   --user-data-dir="$PROFILE/user-data" >> "$OUT/electron.log" 2>&1 < /dev/null &
