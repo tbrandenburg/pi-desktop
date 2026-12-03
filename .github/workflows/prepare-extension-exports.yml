@@ -1,0 +1,34 @@
+name: Prepare independent extension repositories (temporary)
+on:
+  pull_request:
+    paths:
+      - 'scripts/prepare-extension-exports.mjs'
+      - '.github/workflows/prepare-extension-exports.yml'
+permissions:
+  contents: read
+jobs:
+  export:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: '.nvmrc'
+      - run: sudo apt-get update && sudo apt-get install -y ffmpeg
+      - name: Independently resolve, install, audit, build and test both packages
+        run: node scripts/prepare-extension-exports.mjs "$RUNNER_TEMP/extension-exports"
+      - name: Archive clean source trees and generated lockfiles
+        run: |
+          cd "$RUNNER_TEMP/extension-exports"
+          for name in pi-llm7 pi-multimedia; do
+            tar --exclude=node_modules --exclude=dist --exclude=coverage -czf "$RUNNER_TEMP/$name-source.tar.gz" "$name"
+          done
+      - uses: actions/upload-artifact@v7
+        with:
+          name: independent-extension-source
+          path: |
+            ${{ runner.temp }}/pi-llm7-source.tar.gz
+            ${{ runner.temp }}/pi-multimedia-source.tar.gz
