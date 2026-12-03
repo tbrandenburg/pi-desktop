@@ -26,7 +26,7 @@ make e2e-packaged  # Linux/Xvfb
 
 `make check` includes type checking, lint, Pi lockstep, the coverage ratchet and duration guard. CI also runs the independent packaged CDP smoke and deterministic Playwright suite. See [packaged E2E](docs/packaged-e2e.md) and [assistant-ui upgrades](docs/assistant-ui-upgrades.md). Never edit copied components; compose through upstream public APIs and slots.
 
-Preserve the Electron IPC trust boundary, isolated test profiles, and real packaged acceptance evidence. The two standalone Pi extensions have their own tests and build commands; they are not built or shipped as part of the desktop application.
+Preserve the Electron IPC trust boundary, isolated test profiles, and real packaged acceptance evidence. Provider-specific and tool-specific extensions are not maintained or shipped as part of the desktop.
 
 Use conventional commits and focused PRs. Reference issues with `Closes #N` only when verified resolved.
 

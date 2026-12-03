@@ -37,6 +37,6 @@ const minimatchRequire = verify(agentRequire, "minimatch", "11.0.8");
 verify(minimatchRequire, "brace-expansion", "5.0.12");
 verify(minimatchRequire, "@isaacs/nonrecursive-glob-match", "1.1.0");
 const { minimatch } = agentRequire("minimatch");
-assert.equal(minimatch("extensions/pi-llm7/package.json", "extensions/*/package.json"), true);
-assert.equal(minimatch("src/main/package.json", "extensions/*/package.json"), false);
+assert.equal(minimatch("src/renderer/index.html", "src/renderer/*.html"), true);
+assert.equal(minimatch("src/main/index.mts", "src/renderer/*.html"), false);
 console.log("Pi 1.7 dependency security and resolution checks passed.");

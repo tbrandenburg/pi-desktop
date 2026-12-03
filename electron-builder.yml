@@ -12,7 +12,6 @@ files:
   - "!dist-main/**/test-support/**"
   - package.json
 
-# Standalone Pi extensions are no longer bundled or activated by the desktop.
 # Preserve the license for copied upstream assistant-ui registry components.
 extraResources:
   - from: src/renderer/upstream/LICENSE
