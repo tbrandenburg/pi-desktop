@@ -34,3 +34,5 @@ The permanent `packaged-ui-smoke` job runs on PRs and main pushes. It launches t
 Use `scripts/cdp-drive.ts` against a real packaged window for authenticated streaming, cancellation and resumption. A green fixture or startup smoke is not evidence of live provider authentication. Use real credentials only on an explicitly authorized local profile; never transfer keys into CI. See the historical lessons in `docs/lessons/` for packaging pitfalls; old component names in those notes are historical, not architecture guidance.
 
 When reporting a reset, state removed and added handwritten application LOC separately from unmodified upstream UI, test/tooling LOC, and unverified MVP criteria.
+
+Run `npm run test:e2e` against the packaged Linux app (under Xvfb in CI). Keep deterministic Playwright acceptance mandatory alongside CDP; the separate live Kilo workflow is not a required check. No real account keys, personal profiles or paid fallback in E2E. See `docs/packaged-e2e.md`.

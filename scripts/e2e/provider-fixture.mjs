@@ -1,0 +1,93 @@
+// Test-only OpenAI-compatible provider. The application still uses real Pi HTTP,
+// auth, SSE parsing, tool dispatch, persistence, preload and assistant-ui.
+import assert from "node:assert/strict";
+import { createServer } from "node:http";
+import { once } from "node:events";
+import { setTimeout as delay } from "node:timers/promises";
+
+export async function startFixture() {
+  const requests = [];
+  const failures = [];
+  let release;
+  let cancelled = false;
+  const gate = new Promise(resolve => { release = resolve; });
+  const server = createServer(async (req, res) => {
+    try {
+      assert.equal(req.method, "POST");
+      assert.equal(req.url, "/v1/chat/completions");
+      assert.equal(req.headers.authorization, "Bearer fixture-key", "Pi must load the stored test credential");
+      const chunks = [];
+      for await (const chunk of req) chunks.push(chunk);
+      const body = JSON.parse(Buffer.concat(chunks).toString("utf8"));
+      assert.equal(body.model, "fixture-model");
+      assert.equal(body.stream, true);
+      requests.push(body);
+      const last = body.messages.at(-1);
+      const content = typeof last.content === "string" ? last.content : JSON.stringify(last.content);
+      res.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-cache" });
+      res.flushHeaders();
+      const chunk = (delta, finish_reason = null) => {
+        if (!res.destroyed) res.write("data: " + JSON.stringify({
+          id: "fixture-" + requests.length, object: "chat.completion.chunk", created: 1,
+          model: body.model, choices: [{ index: 0, delta, finish_reason }],
+        }) + "\n\n");
+      };
+      const finish = (reason = "stop") => {
+        chunk({}, reason);
+        if (!res.destroyed) res.end("data: [DONE]\n\n");
+      };
+      chunk({ role: "assistant", content: "" });
+      if (last.role === "tool") {
+        assert.match(content, /fixture-(allowed|denied)/);
+        chunk({ content: content.includes("fixture-denied") ? "Denial recorded." : "Approval recorded." });
+        finish();
+      } else if (content.includes("E2E_STREAM")) {
+        chunk({ content: "Streaming fixture" });
+        await gate;
+        chunk({ content: " complete.\n\n**Verified markdown**" });
+        finish();
+      } else if (content.includes("E2E_APPROVE") || content.includes("E2E_DENY")) {
+        assert(body.tools.some(t => t.function?.name === "proof_confirm"), "Fixture extension must be loaded by Pi");
+        chunk({ tool_calls: [{ index: 0, id: "proof-" + requests.length, type: "function",
+          function: { name: "proof_confirm", arguments: "{}" } }] });
+        finish("tool_calls");
+      } else if (content.includes("E2E_CANCEL")) {
+        chunk({ content: "Cancellation fixture partial" });
+        // Do not complete naturally: a real cancellation must close the stream.
+        res.once("close", () => { cancelled = true; });
+      } else if (content.includes("E2E_RESUME")) {
+        assert(body.messages.some(m => m.role === "assistant" && JSON.stringify(m.content).includes("Verified markdown")),
+          "The reopened conversation must be sent to the provider");
+        chunk({ content: "Resumed fixture verified." });
+        finish();
+      } else if (content.includes("E2E_FOLLOWUP")) {
+        assert(body.messages.some(m => m.role === "assistant" && JSON.stringify(m.content).includes("Verified markdown")));
+        chunk({ content: "Follow-up fixture verified." });
+        finish();
+      } else {
+        throw Error("Unexpected synthetic request");
+      }
+    } catch (error) {
+      failures.push(String(error));
+      if (!res.headersSent) res.writeHead(400, { "content-type": "application/json" });
+      if (!res.destroyed) res.end(JSON.stringify({ error: { message: "Invalid test request" } }));
+    }
+  });
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  return {
+    url: "http://127.0.0.1:" + server.address().port + "/v1",
+    requests, failures,
+    release,
+    async expectCancelled() {
+      const deadline = Date.now() + 10000;
+      while (!cancelled && Date.now() < deadline) await delay(50);
+      assert(cancelled, "Provider socket did not close after cancellation");
+    },
+    async close() {
+      release();
+      server.closeAllConnections();
+      await new Promise(resolve => server.close(resolve));
+    },
+  };
+}
