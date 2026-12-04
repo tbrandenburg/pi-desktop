@@ -1,5 +1,6 @@
 import type { PiClient } from "@assistant-ui/react-pi";
 import { z } from "zod";
+import { withCommandNotice } from "./unsupported-commands.mjs";
 
 // Authorize every thread ID at the host; Pi's supervisor is process-global.
 export function createWorkspaceHandlers(pi: PiClient, workspace: string) {
@@ -51,13 +52,13 @@ export function createWorkspaceHandlers(pi: PiClient, workspace: string) {
     createThread: async (input) => {
       const parsed = scope.extend({ title: z.string().optional(), initialMessage: send.optional() }).strict().optional().parse(input);
       checkWorkspace(parsed?.workspacePath);
-      const snapshot = await pi.createThread({ ...parsed, workspacePath: workspace });
+      const snapshot = await withCommandNotice(() => pi.createThread({ ...parsed, workspacePath: workspace }));
       if (snapshot.metadata.workspacePath !== workspace) throw new Error("Unexpected session workspace");
       created.add(snapshot.metadata.id);
       return snapshot;
     },
     getThread: owned,
-    sendMessage: (threadId, input) => guard(threadId, () => pi.sendMessage(threadId, send.parse(input))),
+    sendMessage: (threadId, input) => guard(threadId, () => withCommandNotice(() => pi.sendMessage(threadId, send.parse(input)))),
     cancelRun: (threadId) => guard(threadId, () => pi.cancelRun(threadId)),
     clearQueue: (threadId) => guard(threadId, () => pi.clearQueue(threadId)),
     getAvailableModels: async (input) => {
