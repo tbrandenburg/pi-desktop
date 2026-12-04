@@ -161,6 +161,10 @@ a new session. This can create an empty conversation in the sidebar.
 > [Pi security](https://github.com/earendil-works/pi/blob/v1.7.0/packages/coding-agent/docs/security.md).
 > Install only extensions you trust.
 
+### Customized distributions
+
+Downstream packagers can include optional native Pi configuration and extensions without patching application source. See [the bundled resource convention](docs/distributions.md) and the [distribution template](https://github.com/tbrandenburg/pi-desktop-distribution-template). The standard Pi Desktop build remains unbundled.
+
 ## Philosophy
 
 Following the same principle as the [Pi project](https://github.com/earendil-works/pi)

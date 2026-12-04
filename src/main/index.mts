@@ -2,10 +2,8 @@ import { app, BrowserWindow, dialog, ipcMain, Menu, type IpcMainInvokeEvent } fr
 import { realpath, stat } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { createPiNodeClient, getPiThreadSupervisor } from "@assistant-ui/react-pi/node";
-import { getAgentDir, SettingsManager } from "@earendil-works/pi-coding-agent";
 import { z } from "zod";
-import { resolveWorkspaceTrust } from "./project-trust.mjs";
+import { seedBundledProfile } from "./bundled-profile.mjs";
 import { createWorkspaceHandlers } from "./workspace-client.mjs";
 
 async function selectWorkspace() {
@@ -20,7 +18,7 @@ async function selectWorkspace() {
 }
 
 // Electron ESM must finish evaluating before the ready event is emitted.
-void app.whenReady().then(async () => {
+export const startup = app.whenReady().then(async () => {
   const workspace = await selectWorkspace();
   if (!workspace) { app.quit(); return; }
   await start(workspace);
@@ -30,6 +28,15 @@ void app.whenReady().then(async () => {
 });
 
 async function start(workspace: string) {
+  // Set the native profile before importing Pi or its adapter; SDK modules may
+  // resolve profile paths at import time. Explicit profiles are never seeded.
+  if (app.isPackaged && !process.env.PI_CODING_AGENT_DIR) {
+    const bundled = seedBundledProfile(process.resourcesPath, app.getPath("userData"));
+    if (bundled) process.env.PI_CODING_AGENT_DIR = bundled;
+  }
+  const { getAgentDir, SettingsManager } = await import("@earendil-works/pi-coding-agent");
+  const { createPiNodeClient, getPiThreadSupervisor } = await import("@assistant-ui/react-pi/node");
+  const { resolveWorkspaceTrust } = await import("./project-trust.mjs");
   const agentDir = getAgentDir();
   const projectTrusted = await resolveWorkspaceTrust(workspace, agentDir, async () => {
     const { response } = await dialog.showMessageBox({
