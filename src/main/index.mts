@@ -4,6 +4,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { z } from "zod";
 import { seedBundledProfile } from "./bundled-profile.mjs";
 import { createWorkspaceHandlers } from "./workspace-client.mjs";
+import { guardUnsupportedCommands } from "./unsupported-commands.mjs";
 import { configureUserData } from "./user-data.mjs";
 
 import { readPreferences, writePreferences, type Preferences, type Theme } from "./preferences.mjs";
@@ -71,6 +72,7 @@ async function start(workspace: string, saveTheme: (theme: Theme) => void) {
           { name: "codemode", factory: createCodemodeExtension(), builtin: true, replaceable: true },
           { name: "tool-search", factory: createToolSearchExtension(), builtin: true, replaceable: true },
           { name: "mcp", factory: createMcpExtension(), builtin: true, replaceable: true },
+          guardUnsupportedCommands,
         ],
       });
       await resourceLoader.reload();
