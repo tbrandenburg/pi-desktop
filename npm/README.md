@@ -3,10 +3,10 @@
 Run the official packaged Electron desktop application from a terminal:
 
 ```sh
-npx pi-desktop
-npx pi-desktop .
-npx pi-desktop@1.2.3 # example: select a published version
-npm install -g pi-desktop
+npx @tbrandenburg/pi-desktop
+npx @tbrandenburg/pi-desktop .
+npx @tbrandenburg/pi-desktop@1.2.3 # example: select a published version
+npm install -g @tbrandenburg/pi-desktop
 ```
 
 Requires Node >=22.19.0 and a graphical desktop. The npm launcher downloads the
@@ -33,8 +33,6 @@ prepares it from the root version and exact, published GitHub release metadata.
 It refuses to prepare a package when any of the three expected assets is missing,
 unuploaded or lacks a SHA-256 digest. The root package stays private.
 
-Before the first tagged release, verify ownership/availability of the npm name
-pi-desktop (or choose a scoped name and update this documentation and manifest).
 Configure npm trusted publishing for tbrandenburg/pi-desktop, workflow
 release.yml, with permission to publish. Follow the [npm trusted publishing
 instructions](https://docs.npmjs.com/trusted-publishers/) for new packages.

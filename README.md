@@ -118,7 +118,7 @@ unsigned; consult the release notes and your OS security policy.
 This README describes the current development branch; individual release notes
 list the features available in each published version.
 
-For releases published to npm, users with Node >=22.19 can run `npx pi-desktop` or `npx pi-desktop .` to
+For releases published to npm, users with Node >=22.19 can run `npx @tbrandenburg/pi-desktop` or `npx @tbrandenburg/pi-desktop .` to
 download and launch the same packaged desktop app. See [npm launcher and
 supported platforms](npm/README.md).
 
