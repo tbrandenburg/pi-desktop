@@ -22,8 +22,8 @@ Include:
 
 Relevant areas given this app's architecture (see `AGENTS.md`):
 - Renderer ⇄ main process IPC boundary (`src/preload`)
-- Credential handling (`src/main/llm`, `settings-store`)
-- Agent tool execution (filesystem/shell tools under `src/main/agent`)
+- Workspace and session authorization (`src/main/workspace-client.mts`) and native project trust (`src/main/project-trust.mts`, `src/main/index.mts`)
+- Pi SDK integration, including native credentials, extensions and agent tools (see [project trust](docs/project-trust.md))
 
 ## Response
 

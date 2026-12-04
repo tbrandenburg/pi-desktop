@@ -155,7 +155,11 @@ try {
     await screenshot("02-streaming");
     fixture.release();
     await answer("Verified markdown");
-    assert.equal(await assistant().locator("strong").filter({ hasText: "Verified markdown" }).count(), 1);
+    // The text and stopped run can be observable before Markdown projection settles.
+    const boldMarkdown = assistant().locator("strong").filter({ hasText: "Verified markdown" });
+    await boldMarkdown.waitFor({ state: "visible", timeout });
+    assert.equal(await boldMarkdown.count(), 1);
+    await noErrors();
     await send("E2E_FOLLOWUP");
     await answer("Follow-up fixture verified.");
     // Real stock picker, live session runtime, actual provider request. A

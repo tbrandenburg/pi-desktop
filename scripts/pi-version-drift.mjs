@@ -33,7 +33,7 @@ export const PACKAGES = [
 
 /**
  * Extracts a `{major, minor, patch}` triple from a semver range or version.
- * Mirrors check-pi-lockstep.mjs's lenient range parsing (`^0.83.0` -> 0.83.0).
+ * Accepts historical version ranges for drift reporting; the separate lockstep check requires exact pins.
  * @param {string|undefined} range
  * @returns {{major: number, minor: number, patch: number}|null}
  */

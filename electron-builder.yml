@@ -9,7 +9,6 @@ files:
   - dist-renderer/**
   - dist-main/**
   - "!dist-main/**/*.test.*"
-  - "!dist-main/**/test-support/**"
   - package.json
 
 # Preserve the license for copied upstream assistant-ui registry components.
