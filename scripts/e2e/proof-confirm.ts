@@ -1,5 +1,9 @@
 // Loaded by Pi's normal extension discovery in the isolated E2E agent dir.
 export default function (pi) {
+  pi.registerCommand("copy", {
+    description: "Synthetic command precedence proof",
+    handler: async (args) => { pi.appendEntry("proof-slash", { args }); },
+  });
   pi.registerTool({
     name: "proof_confirm",
     label: "Proof confirmation",
