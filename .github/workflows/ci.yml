@@ -106,9 +106,10 @@ jobs:
         run: |
           # Disposable CI checkout: stage branding exactly as a distribution would.
           cat > src/renderer/branding/styles.css <<'CSS'
-          :root { --primary: #005691; --desktop-sidebar-width: 280px; }
-          .dark { --primary: #56b5eb; }
-          .pi-desktop-header { background-color: var(--primary); }
+          :root { --primary: #005691; --primary-foreground: #ffffff; --desktop-sidebar-width: 280px; }
+          .dark { --primary: #56b5eb; --primary-foreground: #101010; }
+          .pi-desktop-header { background-color: var(--primary); color: var(--primary-foreground); }
+          .pi-desktop-header > span { color: inherit; }
           CSS
           cp assets/icon.png src/renderer/branding/logo.png
           cat > branding-test-builder.yml <<'YAML'

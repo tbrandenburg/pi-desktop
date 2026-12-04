@@ -26,7 +26,7 @@ try {
   await logo.waitFor();
   await page.waitForFunction(() => document.querySelector(".pi-desktop-logo")?.naturalWidth > 0);
   assert.equal(await page.locator(".pi-desktop-sidebar").evaluate(el => getComputedStyle(el).width), "280px");
-  for (const [label, expected] of [["Light", "rgb(0, 86, 145)"], ["Dark", "rgb(86, 181, 235)"]]) {
+  for (const [label, expected, foreground] of [["Light", "rgb(0, 86, 145)", "rgb(255, 255, 255)"], ["Dark", "rgb(86, 181, 235)", "rgb(16, 16, 16)"]]) {
     await app.evaluate(({ Menu, BrowserWindow }, label) => {
       const view = Menu.getApplicationMenu().items.find(item => item.label === "View");
       const item = view.submenu.items.find(item => item.label === "Appearance").submenu.items.find(item => item.label === label);
@@ -34,6 +34,8 @@ try {
     }, label);
     await page.waitForFunction(dark => document.documentElement.classList.contains("dark") === dark, label === "Dark");
     assert.equal(await page.locator(".pi-desktop-header").evaluate(el => getComputedStyle(el).backgroundColor), expected);
+    assert.equal(await page.locator(".pi-desktop-title").evaluate(el => getComputedStyle(el).color), foreground);
+    assert.equal(await page.locator(".pi-desktop-header > span").evaluate(el => getComputedStyle(el).color), foreground);
     await page.getByRole("textbox", { name: "Message input" }).waitFor();
     await page.screenshot({ path: "e2e-artifacts/branding-" + label.toLowerCase() + ".png", animations: "disabled" });
   }
