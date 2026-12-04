@@ -150,6 +150,25 @@ it("initializes the appearance menu from preferences and persists each selection
   }
 });
 
+it("rejects unsupported TUI commands locally through the real SDK, even without a model", async () => {
+  const thread = await call("createThread") as { metadata: { id: string } };
+  const id = thread.metadata.id;
+  const before = await call("getThread", id);
+  for (const [command, notice] of [
+    ["/reload", "Restart pi-desktop to reload agent resources."],
+    ["/quit", "Close pi-desktop to exit."],
+    ["/exit", "Close pi-desktop to exit."],
+    ["/model provider/model", "/model is not supported in pi-desktop."],
+    ["/share", "/share is not supported in pi-desktop."],
+  ]) {
+    await expect(call("sendMessage", id, { content: command })).rejects.toThrow(notice);
+  }
+  expect(await call("getThread", id)).toEqual(before);
+  await expect(call("createThread", { initialMessage: { content: "/reload" } }))
+    .rejects.toThrow("Restart pi-desktop to reload agent resources.");
+  await call("deleteThread", id);
+});
+
 it("checks sender and sanitizes invalid credential requests", async () => {
   for (const name of ["listProviderAuth", "saveApiKey", "removeApiKey"]) {
     expect(() => shell.handlers.get("pi:" + name)!({ sender: {}, senderFrame: shell.frame })).toThrow("Untrusted IPC sender");

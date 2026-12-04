@@ -95,6 +95,17 @@ export async function startFixture() {
           "The reopened conversation must be sent to the provider");
         chunk({ content: "Resumed fixture verified." });
         finish();
+      } else if (content.includes("E2E_COMMAND_")) {
+        const match = content.match(/E2E_COMMAND_(TEMPLATE|SKILL|PATH|TEXT)/);
+        assert(match, "Expected native command expansion or ordinary slash-prefixed input");
+        if (match[1] === "TEMPLATE" || match[1] === "SKILL") {
+          assert.match(content, /command-argument/, "Native expansion must preserve arguments");
+        }
+        const actual = typeof last.content === "string" ? last.content : last.content.map(part => part.text).join("");
+        if (match[1] === "PATH") assert.equal(actual, "/new/file E2E_COMMAND_PATH");
+        if (match[1] === "TEXT") assert.equal(actual, "/reload\nE2E_COMMAND_TEXT");
+        chunk({ content: "Command " + match[1] + " verified." });
+        finish();
       } else if (content.includes("E2E_FOLLOWUP")) {
         assert(body.messages.some(m => m.role === "assistant" && JSON.stringify(m.content).includes("Verified markdown")));
         chunk({ content: "Follow-up fixture verified." });
