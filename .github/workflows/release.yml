@@ -61,7 +61,6 @@ jobs:
 
   publish-npm:
     needs: build
-    if: vars.NPM_PUBLISH_ENABLED == 'true'
     runs-on: ubuntu-latest
     permissions:
       contents: read

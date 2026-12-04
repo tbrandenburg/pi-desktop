@@ -33,13 +33,13 @@ prepares it from the root version and exact, published GitHub release metadata.
 It refuses to prepare a package when any of the three expected assets is missing,
 unuploaded or lacks a SHA-256 digest. The root package stays private.
 
-Before enabling publication, verify ownership/availability of the npm name
+Before the first tagged release, verify ownership/availability of the npm name
 pi-desktop (or choose a scoped name and update this documentation and manifest).
 Configure npm trusted publishing for tbrandenburg/pi-desktop, workflow
 release.yml, with permission to publish. Follow the [npm trusted publishing
 instructions](https://docs.npmjs.com/trusted-publishers/) for new packages.
-Set repository Actions variable NPM_PUBLISH_ENABLED to true only after that
-configuration is complete. No npm token is stored in this repository.
+Publication runs automatically on tagged releases after successful platform
+builds. No opt-in variable or npm token is required in this repository.
 
 The existing binary release jobs continue to run independently. The npm job
 requires all three to succeed and validates their published release assets;
