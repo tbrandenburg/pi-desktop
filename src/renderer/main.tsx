@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { createContext, useContext, useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { AssistantRuntimeProvider, useAui, useAuiState } from "@assistant-ui/react";
 import {
@@ -14,41 +14,46 @@ import { TooltipProvider } from "@/components/ui/tooltip";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { ApiKeyDialog } from "./api-key-dialog";
-import type { ApiKeyBridge } from "../shared/api-keys.js";
+import type { ApiKeyMenuBridge } from "../shared/api-keys.js";
 import "./styles.css";
 
 declare global {
-  interface Window { pi: ApiKeyBridge & { client: PiClient; workspace(): Promise<string>; version(): Promise<string> } }
+  interface Window { pi: ApiKeyMenuBridge & { client: PiClient; workspace(): Promise<string>; version(): Promise<string> } }
 }
 const client = window.pi.client;
 const threadComponents = { ComposerExtra: ModelPicker };
+const AuthRevision = createContext(0);
 
 function App() {
+  const [authRevision, setAuthRevision] = useState(0);
   const [workspace, setWorkspace] = useState("");
   const [error, setError] = useState("");
   useEffect(() => { void window.pi.workspace().then(setWorkspace).catch(e => setError(String(e))); }, []);
   const runtime = usePiRuntime({ client, onError: e => setError(String(e)) });
   return (
-    <AssistantRuntimeProvider runtime={runtime}>
-      <TooltipProvider>
-        <div className="flex h-dvh flex-col">
-          <header className="flex items-center gap-3 border-b px-4 py-2 text-sm">
-            <strong>pi-desktop</strong>
-            <span className="min-w-0 truncate text-muted-foreground" title={workspace}>{workspace || "Loading workspace…"}</span>
-          </header>
-          {error && <div role="alert" className="flex items-center justify-between gap-2 border-b p-2 text-destructive">
-            <span>{error}</span><Button variant="ghost" size="sm" onClick={() => setError("")}>Dismiss</Button>
-          </div>}
-          <div className="flex min-h-0 flex-1">
-            <aside className="w-64 shrink-0 overflow-auto border-r p-2"><ThreadList /></aside>
-            <main className="flex min-w-0 flex-1 flex-col">
-              <div className="min-h-0 flex-1"><Thread components={threadComponents} /></div>
-              <HostUi />
-            </main>
+    <AuthRevision.Provider value={authRevision}>
+      <AssistantRuntimeProvider runtime={runtime}>
+        <TooltipProvider>
+          <div className="flex h-dvh flex-col">
+            <header className="flex items-center gap-3 border-b px-4 py-2 text-sm">
+              <strong>pi-desktop</strong>
+              <span className="min-w-0 truncate text-muted-foreground" title={workspace}>{workspace || "Loading workspace…"}</span>
+            </header>
+            {error && <div role="alert" className="flex items-center justify-between gap-2 border-b p-2 text-destructive">
+              <span>{error}</span><Button variant="ghost" size="sm" onClick={() => setError("")}>Dismiss</Button>
+            </div>}
+            <div className="flex min-h-0 flex-1">
+              <aside className="w-64 shrink-0 overflow-auto border-r p-2"><ThreadList /></aside>
+              <main className="flex min-w-0 flex-1 flex-col">
+                <div className="min-h-0 flex-1"><Thread components={threadComponents} /></div>
+                <HostUi />
+              </main>
+            </div>
           </div>
-        </div>
-      </TooltipProvider>
-    </AssistantRuntimeProvider>
+          <ApiKeyDialog onChanged={() => setAuthRevision(value => value + 1)} />
+        </TooltipProvider>
+      </AssistantRuntimeProvider>
+    </AuthRevision.Provider>
   );
 }
 
@@ -58,7 +63,7 @@ function ModelPicker() {
   const threadId = useAuiState(s => s.threadListItem.externalId ?? s.threadListItem.remoteId);
   const { setModel, setThinkingLevel, status } = usePiRuntimeExtras();
   const [models, setModels] = useState<PiModelInfo[]>([]);
-  const [authRevision, setAuthRevision] = useState(0);
+  const authRevision = useContext(AuthRevision);
   const [error, setError] = useState("");
   const key = (m: { provider: string; modelId: string }) => JSON.stringify([m.provider, m.modelId]);
   useEffect(() => {
@@ -78,7 +83,6 @@ function ModelPicker() {
     efforts: m.availableThinkingLevels?.map(level => ({ id: level, name: level })),
   }));
   return <div className="min-w-0">
-    <div className="flex flex-wrap items-center gap-1">
     <ModelSelectorRoot models={options} value={selected} effort={config?.thinkingLevel}
       onOpenChange={open => {
         // Initialize through assistant-ui's own thread lifecycle so the picker
@@ -98,8 +102,6 @@ function ModelPicker() {
       </ModelSelectorTrigger>
       <ModelSelectorContent searchable />
     </ModelSelectorRoot>
-    <ApiKeyDialog disabled={status === "running"} onChanged={() => setAuthRevision(value => value + 1)} />
-    </div>
     {error && <p role="alert" className="text-destructive text-xs">{error}</p>}
   </div>;
 }

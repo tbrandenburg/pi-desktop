@@ -43,6 +43,11 @@ contextBridge.exposeInMainWorld("pi", {
   client,
   workspace: () => ipcRenderer.invoke("pi:workspace"),
   version: () => ipcRenderer.invoke("pi:version"),
+  onManageApiKeys: (listener: () => void) => {
+    const receive = () => listener();
+    ipcRenderer.on("pi:manageApiKeys", receive);
+    return () => { ipcRenderer.removeListener("pi:manageApiKeys", receive); };
+  },
   listProviderAuth: () => ipcRenderer.invoke("pi:listProviderAuth"),
   saveApiKey: (providerId: string, key: string) => ipcRenderer.invoke("pi:saveApiKey", providerId, key),
   removeApiKey: (providerId: string) => ipcRenderer.invoke("pi:removeApiKey", providerId),
