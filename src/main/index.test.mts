@@ -1,6 +1,6 @@
 // Electron is the OS boundary; the Pi adapter and workspace files remain real.
 import { afterAll, beforeAll, expect, it, vi } from "vitest";
-import { mkdir, mkdtemp, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -41,6 +41,7 @@ const entry = fileURLToPath(new URL("../../dist-renderer/index.html", import.met
 const call = (name: string, ...args: unknown[]) => shell.handlers.get("pi:" + name)!({ sender: shell.contents, senderFrame: shell.frame }, ...args);
 beforeAll(async () => {
   root = await mkdtemp(join(tmpdir(), "pi-electron-boundary-"));
+  root = await realpath(root);
   workspace = join(root, "local");
   other = join(root, "other");
   const agentDir = join(root, "agent");
@@ -49,12 +50,17 @@ beforeAll(async () => {
   process.argv = ["pi-desktop", "--inspect=0", workspace];
   vi.stubEnv("PI_CODING_AGENT_DIR", agentDir);
   vi.stubEnv("PI_OFFLINE", "1");
-  shell.app.getPath.mockReturnValue(root);
+  // Seed a different remembered workspace; the explicit CLI selection wins.
+  const userData = join(root, ".pi-desktop");
+  await mkdir(userData);
+  await writeFile(join(userData, "preferences.json"), JSON.stringify({ lastWorkspace: other }));
+  shell.app.getPath.mockImplementation((name: string) => name === "userData" ? userData : root);
   const { startup } = await import("./index.mjs");
   await startup;
   expect(shell.app.exit).not.toHaveBeenCalled();
   expect(shell.app.setPath).toHaveBeenCalledWith("userData", join(root, ".pi-desktop"));
   expect(shell.win.loadFile).toHaveBeenCalledWith(entry);
+  expect(JSON.parse(await readFile(join(userData, "preferences.json"), "utf8"))).toEqual({ lastWorkspace: workspace });
   shell.frame.url = pathToFileURL(entry).href;
   // Vitest clears spies between tests; capture the actual startup registrations.
   expect(shell.dialog.showOpenDialog).not.toHaveBeenCalled();
