@@ -102,6 +102,28 @@ jobs:
           xvfb-run -a --server-args="-screen 0 1440x1000x24" bash scripts/smoke-packaged-ui.sh
       - name: Playwright packaged acceptance (deterministic provider)
         run: xvfb-run -a --server-args="-screen 0 1440x1000x24" npm run test:e2e
+      - name: Build and verify a customized distribution
+        run: |
+          # Disposable CI checkout: stage branding exactly as a distribution would.
+          cat > src/renderer/branding/styles.css <<'CSS'
+          :root { --primary: #005691; --desktop-sidebar-width: 280px; }
+          .dark { --primary: #56b5eb; }
+          .pi-desktop-header { background-color: var(--primary); }
+          CSS
+          cp assets/icon.png src/renderer/branding/logo.png
+          cat > branding-test-builder.yml <<'YAML'
+          extends: ./electron-builder.yml
+          productName: Branding Proof
+          extraMetadata:
+            productName: Branding Proof
+          directories:
+            output: release-branding
+          linux:
+            executableName: pi-desktop
+          YAML
+          npm run build:renderer
+          npx electron-builder --config branding-test-builder.yml --linux dir --x64 --publish never
+          xvfb-run -a --server-args="-screen 0 1440x1000x24" node scripts/e2e/branding.mjs
       - uses: actions/upload-artifact@v7
         if: always()
         with:

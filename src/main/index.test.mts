@@ -86,11 +86,13 @@ afterAll(async () => {
 
 it("opens only the selected directory with sandboxed web preferences and denies navigation/permissions", () => {
   expect(windowOptions).toEqual(expect.objectContaining({
-    show: false, backgroundColor: "#09090b",
+    title: "pi-desktop", show: false, backgroundColor: "#09090b",
     webPreferences: expect.objectContaining({ sandbox: true, nodeIntegration: false, contextIsolation: true }),
   }));
   expect(call("workspace")).toBe(workspace);
   expect(call("version")).toBe("0.0.0-test");
+  expect(call("appName")).toBe("pi-desktop");
+  expect(() => shell.handlers.get("pi:appName")!({ sender: {}, senderFrame: shell.frame })).toThrow("Untrusted IPC sender");
   expect(denyWindow()).toEqual({ action: "deny" });
   const preventDefault = vi.fn();
   navigate({ preventDefault });

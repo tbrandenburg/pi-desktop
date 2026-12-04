@@ -17,11 +17,14 @@ import { ApiKeyDialog } from "./api-key-dialog";
 import { missingApiKey } from "./auth-error";
 import type { ApiKeyMenuBridge } from "../shared/api-keys.js";
 import "./styles.css";
+import "./branding/styles.css";
 
 declare global {
-  interface Window { pi: ApiKeyMenuBridge & { client: PiClient; workspace(): Promise<string>; version(): Promise<string> } }
+  interface Window { pi: ApiKeyMenuBridge & { client: PiClient; workspace(): Promise<string>; version(): Promise<string>; appName(): Promise<string> } }
 }
 const client = window.pi.client;
+// Optional build-time asset; absent in the official distribution.
+const logo = import.meta.glob<string>("./branding/logo.png", { eager: true, query: "?url", import: "default" })["./branding/logo.png"];
 const threadComponents = { ComposerExtra: ModelPicker };
 const AuthUi = createContext<{ revision: number; report: (error: unknown) => boolean }>({ revision: 0, report: () => false });
 
@@ -29,9 +32,11 @@ function App() {
   const [authRevision, setAuthRevision] = useState(0);
   // undefined = closed, null = general setup, string = specific provider.
   const [authTarget, setAuthTarget] = useState<string | null>();
+  const [appName, setAppName] = useState("pi-desktop");
   const [workspace, setWorkspace] = useState("");
   const [error, setError] = useState("");
   useEffect(() => { void window.pi.workspace().then(setWorkspace).catch(e => setError(String(e))); }, []);
+  useEffect(() => { void window.pi.appName().then(name => { setAppName(name); document.title = name; }).catch(e => setError(String(e))); }, []);
   useEffect(() => window.pi.onManageApiKeys(() => setAuthTarget(null)), []);
   const reportAuthError = useCallback((error: unknown) => {
     if (!missingApiKey(String(error))) return false;
@@ -43,9 +48,10 @@ function App() {
   return (
     <AssistantRuntimeProvider runtime={runtime}>
       <TooltipProvider>
-        <div className="flex h-dvh flex-col">
-          <header className="flex items-center gap-3 border-b px-4 py-2 text-sm">
-            <strong>pi-desktop</strong>
+        <div className="pi-desktop-root flex h-dvh flex-col">
+          <header className="pi-desktop-header flex items-center gap-3 border-b px-4 py-2 text-sm">
+            {logo && <img className="pi-desktop-logo h-6 w-auto shrink-0" src={logo} alt="" />}
+            <strong className="pi-desktop-title">{appName}</strong>
             <span className="min-w-0 truncate text-muted-foreground" title={workspace}>{workspace || "Loading workspace…"}</span>
           </header>
           {error && <div role="alert" className="flex items-center justify-between gap-2 border-b p-2 text-destructive">
@@ -56,8 +62,8 @@ function App() {
             </div>
           </div>}
           <div className="flex min-h-0 flex-1">
-            <aside className="w-64 shrink-0 overflow-auto border-r p-2"><ThreadList /></aside>
-            <main className="flex min-w-0 flex-1 flex-col">
+            <aside className="pi-desktop-sidebar shrink-0 overflow-auto border-r p-2"><ThreadList /></aside>
+            <main className="pi-desktop-main flex min-w-0 flex-1 flex-col">
               <div className="min-h-0 flex-1"><AuthUi.Provider value={{ revision: authRevision, report: reportAuthError }}><Thread components={threadComponents} /></AuthUi.Provider></div>
               <HostUi />
             </main>

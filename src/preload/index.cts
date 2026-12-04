@@ -43,6 +43,7 @@ contextBridge.exposeInMainWorld("pi", {
   client,
   workspace: () => ipcRenderer.invoke("pi:workspace"),
   version: () => ipcRenderer.invoke("pi:version"),
+  appName: () => ipcRenderer.invoke("pi:appName"),
   onManageApiKeys: (listener: () => void) => {
     const receive = () => listener();
     ipcRenderer.on("pi:manageApiKeys", receive);

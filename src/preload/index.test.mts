@@ -11,7 +11,7 @@ vi.mock("electron", () => ({
   ipcRenderer: { invoke: transport.invoke, on: transport.on, removeListener: transport.removeListener },
 }));
 import type { ApiKeyMenuBridge } from "../shared/api-keys.js" with { "resolution-mode": "import" };
-let bridge: ApiKeyMenuBridge & { client: PiClient; workspace(): Promise<string>; version(): Promise<string> };
+let bridge: ApiKeyMenuBridge & { client: PiClient; workspace(): Promise<string>; version(): Promise<string>; appName(): Promise<string> };
 beforeAll(async () => {
   await import("./index.cjs");
   expect(transport.expose).toHaveBeenCalledTimes(1);
@@ -20,7 +20,7 @@ beforeAll(async () => {
 });
 
 it("exposes only the named bridge, never arbitrary IPC or Node access", async () => {
-  expect(Object.keys(bridge).sort()).toEqual(["client", "listProviderAuth", "onManageApiKeys", "removeApiKey", "saveApiKey", "version", "workspace"]);
+  expect(Object.keys(bridge).sort()).toEqual(["appName", "client", "listProviderAuth", "onManageApiKeys", "removeApiKey", "saveApiKey", "version", "workspace"]);
   expect(Object.keys(bridge.client).sort()).toEqual([
     "archiveThread", "cancelRun", "clearQueue", "createThread", "deleteThread", "getAvailableModels",
     "getThread", "listThreads", "renameThread", "respondToHostUiRequest", "sendMessage",
@@ -29,8 +29,9 @@ it("exposes only the named bridge, never arbitrary IPC or Node access", async ()
   await bridge.client.sendMessage("local-id", { content: "fixture" });
   await bridge.workspace();
   await bridge.version();
-  expect(transport.invoke.mock.calls.slice(-3)).toEqual([
-    ["pi:sendMessage", "local-id", { content: "fixture" }], ["pi:workspace"], ["pi:version"],
+  await bridge.appName();
+  expect(transport.invoke.mock.calls.slice(-4)).toEqual([
+    ["pi:sendMessage", "local-id", { content: "fixture" }], ["pi:workspace"], ["pi:version"], ["pi:appName"],
   ]);
 });
 
