@@ -58,3 +58,37 @@ jobs:
           # image happening to have libfuse2/libfuse2t64 preinstalled.
           # No-op on non-Linux matrix entries.
           APPIMAGE_EXTRACT_AND_RUN: '1'
+
+  publish-npm:
+    needs: build
+    if: vars.NPM_PUBLISH_ENABLED == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: '.nvmrc'
+          registry-url: 'https://registry.npmjs.org'
+      - name: Validate release tag and get published asset digests
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ github.ref_name }}
+        run: |
+          test "$RELEASE_TAG" = "v$(node -p "require('./package.json').version")"
+          gh api "repos/$GITHUB_REPOSITORY/releases/tags/$RELEASE_TAG" > "$RUNNER_TEMP/pi-release.json"
+          node npm/prepare-release.cjs "$RUNNER_TEMP/pi-release.json"
+      - run: node --test npm/test/launcher.test.cjs
+      - name: Pack and smoke test npm entry point
+        run: |
+          tarball=$(npm pack ./npm --pack-destination "$RUNNER_TEMP" --silent)
+          cd "$RUNNER_TEMP"
+          npm exec --yes --package="./$tarball" -- pi-desktop --version
+          test "$(npm exec --yes --package="./$tarball" -- pi-desktop --version)" = "${GITHUB_REF_NAME#v}"
+          npm exec --yes --package="./$tarball" -- pi-desktop --help
+      - name: Publish with npm trusted publishing
+        run: npm publish ./npm --access public
