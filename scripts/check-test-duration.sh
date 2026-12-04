@@ -7,9 +7,7 @@
 #      local dev machines and CI (CI is measurably slower/noisier): 90s
 #      local, 150s CI (detected via the standard `CI` env var GitHub
 #      Actions sets automatically).
-#   2. Per-file duration against a per-test-class threshold: jsdom
-#      component tests (files with a `// @vitest-environment jsdom` pragma)
-#      get a 5s budget; plain node-env unit tests get a 1s budget.
+#   2. Per-file duration: the Node test suite has a 1s budget per file.
 #
 # Each breach is classified as "soft" (over the threshold above) or "hard"
 # (over ~3x that threshold, or 2x the total-suite threshold). Soft breaches
@@ -49,7 +47,6 @@ set -uo pipefail
 LOCAL_TOTAL_THRESHOLD_MS=90000
 CI_TOTAL_THRESHOLD_MS=150000
 NODE_FILE_THRESHOLD_MS=1000
-JSDOM_FILE_THRESHOLD_MS=5000
 # Hard ceiling: ~3x the soft per-file threshold, 2x the total-suite one.
 HARD_MULTIPLIER_FILE=3
 HARD_MULTIPLIER_TOTAL=2
@@ -105,9 +102,8 @@ const reportPath = process.argv[1];
 const envLabel = process.argv[2];
 const totalThresholdMs = Number(process.argv[3]);
 const nodeThresholdMs = Number(process.argv[4]);
-const jsdomThresholdMs = Number(process.argv[5]);
-const hardMultiplierFile = Number(process.argv[6]);
-const hardMultiplierTotal = Number(process.argv[7]);
+const hardMultiplierFile = Number(process.argv[5]);
+const hardMultiplierTotal = Number(process.argv[6]);
 
 let report;
 try {
@@ -144,15 +140,13 @@ for (const result of report.testResults ?? []) {
   const start = result.startTime ?? 0;
   const end = result.endTime ?? start;
   const durationMs = end - start;
-  const isJsdom = name.endsWith(".tsx");
-  const threshold = isJsdom ? jsdomThresholdMs : nodeThresholdMs;
+  const threshold = nodeThresholdMs;
   const hardThreshold = threshold * hardMultiplierFile;
-  const kind = isJsdom ? "jsdom" : "node";
   if (durationMs > threshold) {
     const isHard = durationMs > hardThreshold;
     if (isHard) hardBreach = true;
     const level = isHard ? "HARD" : "SOFT";
-    warnings.push(`[${level}] ${name} (${kind}) took ${(durationMs / 1000).toFixed(2)}s (threshold: ${(threshold / 1000).toFixed(1)}s)`);
+    warnings.push(`[${level}] ${name} (node) took ${(durationMs / 1000).toFixed(2)}s (threshold: ${(threshold / 1000).toFixed(1)}s)`);
   }
 }
 
@@ -167,7 +161,7 @@ if (warnings.length === 0) {
 if (hardBreach) {
   console.log("__HARD_BREACH__");
 }
-' "$report_file" "$env_label" "$total_threshold_ms" "$NODE_FILE_THRESHOLD_MS" "$JSDOM_FILE_THRESHOLD_MS" "$HARD_MULTIPLIER_FILE" "$HARD_MULTIPLIER_TOTAL" > /tmp/check-test-duration.out
+' "$report_file" "$env_label" "$total_threshold_ms" "$NODE_FILE_THRESHOLD_MS" "$HARD_MULTIPLIER_FILE" "$HARD_MULTIPLIER_TOTAL" > /tmp/check-test-duration.out
 node_status=$?
 
 if [ "$node_status" -ne 0 ]; then
