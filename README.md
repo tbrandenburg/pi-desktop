@@ -289,3 +289,7 @@ secure IPC boundary, packaging and integration tests.
 ## License
 
 [MIT](LICENSE). Copied upstream components retain their upstream license.
+
+### Customized distributions
+
+Downstream packagers can include optional native Pi configuration and extensions without patching application source. See [the bundled resource convention](docs/distributions.md) and the [distribution template](https://github.com/tbrandenburg/pi-desktop-distribution-template). The standard Pi Desktop build remains unbundled.
