@@ -149,3 +149,11 @@ it("initializes the appearance menu from preferences and persists each selection
     expect(JSON.parse(await readFile(join(root, ".pi-desktop", "preferences.json"), "utf8"))).toEqual({ lastWorkspace: workspace, theme: mode });
   }
 });
+
+it("checks sender and sanitizes invalid credential requests", async () => {
+  for (const name of ["listProviderAuth", "saveApiKey", "removeApiKey"]) {
+    expect(() => shell.handlers.get("pi:" + name)!({ sender: {}, senderFrame: shell.frame })).toThrow("Untrusted IPC sender");
+  }
+  await expect(call("saveApiKey", "", "synthetic-secret")).rejects.toThrow("Could not manage API key");
+  await expect(call("removeApiKey", "")).rejects.toThrow("Could not manage API key");
+});

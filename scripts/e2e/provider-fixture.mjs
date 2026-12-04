@@ -21,6 +21,7 @@ export async function startFixture() {
       const extension = body.model === "extension-only-model";
       assert.equal(body.model, extension ? "extension-only-model" : "fixture-model");
       assert.equal(req.headers.authorization, extension ? "Bearer fixture-extension-key" : "Bearer fixture-key", "Pi must resolve the selected provider credential");
+      if (!extension) assert.equal(req.headers["x-fixture-key"], "fixture-key", "Pi must resolve the provider-local custom header");
       assert.equal(body.stream, true);
       requests.push(body);
       const last = body.messages.at(-1);

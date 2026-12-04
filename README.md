@@ -119,8 +119,7 @@ This README describes the current development branch; individual release notes
 list the features available in each published version.
 
 Choose a workspace, open the model picker, select a configured model and
-start chatting. If you already use Pi, configure authentication with the
-normal Pi CLI and reuse that profile. A fresh setup needs an available
+start chatting. Use **Manage API keys** next to the model selector to enter, replace or remove a local key, or reuse your existing Pi CLI credentials. A fresh setup needs an available
 provider; no paid or free account is provisioned automatically.
 
 **Want to build or hack on it?**
@@ -271,8 +270,7 @@ See [packaged E2E](docs/packaged-e2e.md) for reproduction and screenshots.
 <details>
 <summary>Current limitations</summary>
 
-- The desktop does not provide its own login UI; use Pi's authentication
-  setup. Existing desktop-only credentials from older versions are not migrated.
+- Desktop API-key setup uses native Pi credentials (local plaintext `auth.json`). OAuth, multi-field provider setup and extension-only authentication still use Pi's CLI or extension workflow. Existing desktop-only credentials from older versions are not migrated.
 - Archive state is process-local in the current adapter.
 - Extension-only model restoration and cold-thread catalog refresh remain
   [tracked upstream/in integration](https://github.com/tbrandenburg/pi-desktop/issues/312).

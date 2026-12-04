@@ -108,6 +108,28 @@ async function start(workspace: string, saveTheme: (theme: Theme) => void) {
     });
   }
   ipcMain.handle("pi:workspace", (event) => { assertSender(event); return workspace; });
+  // Load Pi-backed credential management only after the active profile is set.
+  const { createApiKeyBridge } = await import("./api-keys.mjs");
+  const auth = createApiKeyBridge(agentDir);
+  const authProvider = z.string().min(1).max(256);
+  const authKey = z.string().min(1).max(16384);
+  const authOperation = async <T,>(operation: () => Promise<T>) => {
+    // Never propagate provider errors or credential material across IPC.
+    try { return await operation(); }
+    catch { throw new Error("Could not manage API key. Check the provider configuration and try again."); }
+  };
+  ipcMain.handle("pi:listProviderAuth", event => {
+    assertSender(event);
+    return authOperation(() => auth.listProviderAuth());
+  });
+  ipcMain.handle("pi:saveApiKey", (event, provider, key) => {
+    assertSender(event);
+    return authOperation(() => auth.saveApiKey(authProvider.parse(provider), authKey.parse(key)));
+  });
+  ipcMain.handle("pi:removeApiKey", (event, provider) => {
+    assertSender(event);
+    return authOperation(() => auth.removeApiKey(authProvider.parse(provider)));
+  });
 
   const subscriptions = new Map<string, { stop?: () => void }>();
   const unsubscribe = (key: string) => {
