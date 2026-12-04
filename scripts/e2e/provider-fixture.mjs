@@ -100,8 +100,9 @@ export async function startFixture() {
         if (match[1] === "TEMPLATE" || match[1] === "SKILL") {
           assert.match(content, /command-argument/, "Native expansion must preserve arguments");
         }
-        if (match[1] === "PATH") assert.equal(content, "/new/file E2E_COMMAND_PATH");
-        if (match[1] === "TEXT") assert.equal(content, "/reload\\nE2E_COMMAND_TEXT".replace("\\n", "\n"));
+        const actual = typeof last.content === "string" ? last.content : last.content.map(part => part.text).join("");
+        if (match[1] === "PATH") assert.equal(actual, "/new/file E2E_COMMAND_PATH");
+        if (match[1] === "TEXT") assert.equal(actual, "/reload\nE2E_COMMAND_TEXT");
         chunk({ content: "Command " + match[1] + " verified." });
         finish();
       } else if (content.includes("E2E_FOLLOWUP")) {
