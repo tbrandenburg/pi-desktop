@@ -167,6 +167,11 @@ a new session. This can create an empty conversation in the sidebar.
 > version. See [project trust](docs/project-trust.md) and
 > [Pi security](https://github.com/earendil-works/pi/blob/v1.7.0/packages/coding-agent/docs/security.md).
 > Install only extensions you trust.
+>
+> A startup security warning reminds users of this access on every launch.
+> Permanently hiding it requires a second confirmation and changes only the
+> desktop preference, not Pi permissions. Use Help → Reset security warning
+> to restore it; the Help menu also links to Pi security, settings and isolation guides.
 
 ### Customized distributions
 

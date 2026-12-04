@@ -7,6 +7,7 @@ const theme = z.enum(["system", "light", "dark"]);
 const schema = z.object({
   lastWorkspace: z.string().min(1).optional(),
   theme: theme.optional().catch(undefined),
+  dismissSecurityNotice: z.boolean().optional().catch(undefined),
 });
 export type Theme = z.infer<typeof theme>;
 export type Preferences = z.infer<typeof schema>;

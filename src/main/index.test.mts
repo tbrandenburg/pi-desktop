@@ -19,13 +19,14 @@ const shell = vi.hoisted(() => {
     BrowserWindow: vi.fn(function (_options: unknown) { return win; }),
     app: { isPackaged: true, getName: () => "pi-desktop", commandLine: { hasSwitch: () => false }, getPath: vi.fn(), setPath: vi.fn(), whenReady: async () => {}, on: vi.fn(), getVersion: () => "0.0.0-test", quit: vi.fn(), exit: vi.fn(), relaunch: vi.fn() },
     dialog: { showOpenDialog: vi.fn(), showMessageBox: vi.fn() },
+    external: { openExternal: vi.fn(async (_url: string) => {}) },
     menu: { buildFromTemplate: vi.fn((template: unknown) => template), setApplicationMenu: vi.fn() },
   };
 });
 vi.mock("electron", () => ({
   app: shell.app, BrowserWindow: shell.BrowserWindow, dialog: shell.dialog,
   ipcMain: { handle: (name: string, handler: (...args: unknown[]) => unknown) => shell.handlers.set(name, handler) },
-  Menu: shell.menu, nativeTheme: shell.nativeTheme,
+  Menu: shell.menu, nativeTheme: shell.nativeTheme, shell: shell.external,
 }));
 
 let root: string;
@@ -56,9 +57,11 @@ beforeAll(async () => {
   await mkdir(userData);
   await writeFile(join(userData, "preferences.json"), JSON.stringify({ lastWorkspace: other, theme: "dark" }));
   shell.app.getPath.mockImplementation((name: string) => name === "userData" ? userData : root);
+  shell.dialog.showMessageBox.mockResolvedValueOnce({ response: 0 });
   const { startup } = await import("./index.mjs");
   await startup;
   expect(shell.app.exit).not.toHaveBeenCalled();
+  expect(shell.dialog.showMessageBox).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ title: "pi-desktop — Agent security" }));
   expect(shell.app.setPath).toHaveBeenCalledWith("userData", join(root, ".pi-desktop"));
   expect(shell.win.loadFile).toHaveBeenCalledWith(entry);
   expect(JSON.parse(await readFile(join(userData, "preferences.json"), "utf8"))).toEqual({ lastWorkspace: workspace, theme: "dark" });
@@ -190,4 +193,17 @@ it("opens credential settings only through the named native menu event", () => {
   const action = menu.find(item => item.label === "File")!.submenu!.find(item => item.label === "Manage API keys…")!;
   action.click!();
   expect(shell.contents.send).toHaveBeenCalledWith("pi:manageApiKeys");
+});
+
+it("opens native Pi documentation and resets the warning without changing other preferences", async () => {
+  type Item = { role?: string; label?: string; click?: () => void; submenu?: Item[] };
+  const help = (menuTemplate as Item[]).find(item => item.role === "help")!.submenu!;
+  for (const [label, file] of [["Pi security guide", "security.md"], ["Pi settings", "settings.md"], ["Pi sandboxing and isolation", "containerization.md"]]) {
+    help.find(item => item.label === label)!.click!();
+    expect(shell.external.openExternal).toHaveBeenLastCalledWith("https://github.com/earendil-works/pi/blob/v1.7.0/packages/coding-agent/docs/" + file);
+  }
+  const prefs = join(root, ".pi-desktop", "preferences.json");
+  const previous = JSON.parse(await readFile(prefs, "utf8"));
+  help.find(item => item.label === "Reset security warning")!.click!();
+  expect(JSON.parse(await readFile(prefs, "utf8"))).toEqual({ ...previous, dismissSecurityNotice: false });
 });

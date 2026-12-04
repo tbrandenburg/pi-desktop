@@ -138,6 +138,8 @@ async function reopen(titleText) {
 }
 try {
   await Promise.all([out, ...Object.values(dirs)].map(p => mkdir(p, { recursive: true })));
+  // The native notice flow is tested separately; use an acknowledged disposable profile for chat acceptance.
+  await writeFile(join(dirs["user-data"], "preferences.json"), JSON.stringify({ dismissSecurityNotice: true }));
   await writeFile(join(out, "build.txt"), "Commit: " + (process.env.GITHUB_SHA ?? "local") + "\nProvider: " + provider + "/" + model + "\n");
   if (!live) {
     fixture = await startFixture();

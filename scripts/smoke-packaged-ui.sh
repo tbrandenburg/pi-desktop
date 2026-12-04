@@ -41,6 +41,8 @@ rm -f "$OUT/startup.png" "$OUT/resumed.png"
 [[ -x "$APP" ]] || { echo "Missing packaged executable: $APP" | tee -a "$OUT/smoke.log"; exit 1; }
 
 mkdir -p "$PROFILE"/{home,config,cache,data,agent,workspace,user-data}
+# The native startup notice is covered separately; this unattended smoke uses an acknowledged disposable profile.
+printf '%s\n' '{"dismissSecurityNotice":true}' > "$PROFILE/user-data/preferences.json"
 # Do not read the runner's Pi settings, sessions, or Electron profile.
 export HOME="$PROFILE/home"
 export XDG_CONFIG_HOME="$PROFILE/config"

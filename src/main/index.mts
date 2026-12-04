@@ -1,4 +1,4 @@
-import { app, BrowserWindow, dialog, ipcMain, Menu, nativeTheme, type IpcMainInvokeEvent, type OpenDialogOptions } from "electron";
+import { app, BrowserWindow, dialog, ipcMain, Menu, nativeTheme, shell, type IpcMainInvokeEvent, type OpenDialogOptions } from "electron";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { z } from "zod";
@@ -6,8 +6,9 @@ import { seedBundledProfile } from "./bundled-profile.mjs";
 import { createWorkspaceHandlers, guardUnsupportedCommands } from "./workspace-client.mjs";
 import { configureUserData } from "./user-data.mjs";
 
-import { readPreferences, writePreferences, type Preferences, type Theme } from "./preferences.mjs";
+import { readPreferences, writePreferences, type Preferences } from "./preferences.mjs";
 import { canonicalDirectory, selectWorkspace } from "./workspace-selection.mjs";
+import { showSecurityNotice, piSecurityGuide, piSettingsGuide, piIsolationGuide } from "./security-notice.mjs";
 
 const workspaceDialogOptions: OpenDialogOptions = {
   title: "Select Workspace",
@@ -28,6 +29,11 @@ export const startup = (async () => {
     try { writePreferences(userData, preferences); }
     catch (error) { console.warn("Could not save desktop preferences", error); }
   };
+  if (preferences.dismissSecurityNotice !== true) {
+    const decision = await showSecurityNotice(app.getName(), options => dialog.showMessageBox(options), url => shell.openExternal(url));
+    if (decision === "quit") { app.quit(); return; }
+    if (decision === "dismiss") save({ dismissSecurityNotice: true });
+  }
   // Electron launch switches can precede the workspace positional argument.
   const arg = process.argv.slice(app.isPackaged ? 1 : 2).find(value => !value.startsWith("-"));
   const workspace = await selectWorkspace(arg, preferences.lastWorkspace, async () => {
@@ -35,7 +41,7 @@ export const startup = (async () => {
     return picked.canceled ? undefined : picked.filePaths[0];
   });
   if (!workspace) { app.quit(); return; }
-  await start(workspace, theme => save({ theme }));
+  await start(workspace, save);
   // Remember only a workspace that passed validation, trust and window loading.
   save({ lastWorkspace: workspace });
 })().catch((error: unknown) => {
@@ -43,7 +49,7 @@ export const startup = (async () => {
   app.exit(1);
 });
 
-async function start(workspace: string, saveTheme: (theme: Theme) => void) {
+async function start(workspace: string, save: (update: Preferences) => void) {
   // Set the native profile before importing Pi or its adapter; SDK modules may
   // resolve profile paths at import time. Explicit profiles are never seeded.
   if (app.isPackaged && !process.env.PI_CODING_AGENT_DIR) {
@@ -211,10 +217,17 @@ async function start(workspace: string, saveTheme: (theme: Theme) => void) {
         checked: nativeTheme.themeSource === theme,
         click: () => {
           nativeTheme.themeSource = theme;
-          saveTheme(theme);
+          save({ theme });
         },
       })) },
       { type: "separator" }, { role: "togglefullscreen" },
+    ] },
+    { role: "help", submenu: [
+      { label: "Pi security guide", click: () => { void shell.openExternal(piSecurityGuide).catch(console.error); } },
+      { label: "Pi settings", click: () => { void shell.openExternal(piSettingsGuide).catch(console.error); } },
+      { label: "Pi sandboxing and isolation", click: () => { void shell.openExternal(piIsolationGuide).catch(console.error); } },
+      { type: "separator" },
+      { label: "Reset security warning", click: () => save({ dismissSecurityNotice: false }) },
     ] },
   ]));
   app.on("window-all-closed", () => app.quit());
