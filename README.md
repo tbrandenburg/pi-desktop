@@ -118,6 +118,10 @@ unsigned; consult the release notes and your OS security policy.
 This README describes the current development branch; individual release notes
 list the features available in each published version.
 
+For releases published to npm, users with Node >=22.19 can run `npx @tbrandenburg/pi-desktop` or `npx @tbrandenburg/pi-desktop .` to
+download and launch the same packaged desktop app. See [npm launcher and
+supported platforms](npm/README.md).
+
 Choose a workspace, open the model picker, select a configured model and
 start chatting. If your provider requires an API key, use **File → Manage API keys…** to enter, replace or remove a local key. Existing Pi CLI credentials and providers without personal keys require no extra setup. If Pi rejects a model selection or message because credentials are missing, the error notice also opens the same settings dialog. A fresh setup needs an available
 provider; no paid or free account is provisioned automatically.

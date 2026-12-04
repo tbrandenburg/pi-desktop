@@ -1,0 +1,29 @@
+{
+  "name": "@tbrandenburg/pi-desktop",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Launch the packaged Pi coding agent desktop application",
+  "license": "MIT",
+  "type": "commonjs",
+  "bin": {
+    "pi-desktop": "bin/pi-desktop.cjs"
+  },
+  "engines": {
+    "node": ">=22.19.0"
+  },
+  "files": [
+    "bin/",
+    "lib/",
+    "checksums.json",
+    "README.md",
+    "LICENSE"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/tbrandenburg/pi-desktop.git",
+    "directory": "npm"
+  },
+  "publishConfig": {
+    "access": "public"
+  }
+}
