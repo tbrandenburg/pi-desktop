@@ -1,6 +1,6 @@
 // Playwright controls the actual unpacked production executable. No app-only hooks.
 import assert from "node:assert/strict";
-import { mkdir, mkdtemp, rm, writeFile, copyFile } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, writeFile, copyFile, readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -130,6 +130,11 @@ try {
     fixture = await startFixture();
     await mkdir(join(dirs.agent, "extensions"));
     await copyFile(fileURLToPath(new URL("./proof-confirm.ts", import.meta.url)), join(dirs.agent, "extensions", "proof-confirm.ts"));
+    await mkdir(join(dirs.agent, "prompts"));
+    await mkdir(join(dirs.agent, "skills", "proof-skill"), { recursive: true });
+    await writeFile(join(dirs.agent, "prompts", "settings.md"), "E2E_COMMAND_TEMPLATE $@\n");
+    await writeFile(join(dirs.agent, "skills", "proof-skill", "SKILL.md"),
+      "---\nname: proof-skill\ndescription: Synthetic command proof\n---\nE2E_COMMAND_SKILL\n");
     await writeFile(join(dirs.agent, "mcp.json"), JSON.stringify({ mcpServers: {
       proof: {
         command: process.execPath,
@@ -208,6 +213,41 @@ try {
     await boldMarkdown.waitFor({ state: "visible", timeout });
     assert.equal(await boldMarkdown.count(), 1);
     await noErrors();
+    // A rejected composer command must leave the app usable without a provider call.
+    const beforeCommand = fixture.requests.length;
+    await composer().fill("/reload");
+    await page.getByRole("button", { name: "Send message", exact: true }).click();
+    const notice = page.getByRole("alert").filter({ hasText: "Restart pi-desktop to reload agent resources." })
+      .filter({ has: page.getByRole("button", { name: "Dismiss", exact: true }) });
+    await notice.waitFor({ timeout });
+    await stop().waitFor({ state: "hidden", timeout });
+    assert.equal(fixture.requests.length, beforeCommand);
+    await screenshot("02-command-notice");
+    await notice.getByRole("button", { name: "Dismiss", exact: true }).click();
+
+    // Native resource commands and ordinary slash-prefixed inputs must still run.
+    for (const [prompt, result] of [
+      ["/settings command-argument", "TEMPLATE"],
+      ["/skill:proof-skill command-argument", "SKILL"],
+      ["/new/file E2E_COMMAND_PATH", "PATH"],
+      ["/reload\nE2E_COMMAND_TEXT", "TEXT"],
+    ]) {
+      await composer().fill(prompt);
+      await page.getByRole("button", { name: "Send message", exact: true }).click();
+      await answer("Command " + result + " verified.");
+    }
+    const [activeThread] = await page.evaluate(() => window.pi.client.listThreads());
+    const beforeNative = fixture.requests.length;
+    const sessionFile = await page.evaluate(async id => {
+      await window.pi.client.sendMessage(id, { content: "/copy command-argument" });
+      await window.pi.client.sendMessage(id, { content: "/mcp reconnect proof" });
+      return (await window.pi.client.getThread(id)).metadata.sessionFile;
+    }, activeThread.id);
+    assert.equal(fixture.requests.length, beforeNative);
+    const entries = (await readFile(sessionFile, "utf8")).trim().split("\n").map(line => JSON.parse(line));
+    assert(entries.some(entry => entry.customType === "proof-slash" && entry.data?.args === "command-argument"),
+      "Native extension command must take precedence over a TUI-only name");
+
     await send("E2E_FOLLOWUP");
     await answer("Follow-up fixture verified.");
     // Real stock picker, live session runtime, actual provider request. A
