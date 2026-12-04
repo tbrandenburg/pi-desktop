@@ -53,6 +53,10 @@ streaming Markdown and one-click cancellation.
 endpoints or your own provider extensions. Pi Desktop does not implement
 another agent runtime or provider catalog.
 
+**Build your own distribution.** Use the [Pi Desktop Distribution Template](https://github.com/tbrandenburg/pi-desktop-distribution-template)
+to ship your own model providers, native Pi extensions, settings and branding
+as Windows, Linux and macOS binaries — without forking or patching Pi Desktop.
+
 <div align="center">
 
 <img src="assets/screenshot.png" alt="Pi Desktop running a real packaged chat with streaming Markdown and a model picker" width="850" />
