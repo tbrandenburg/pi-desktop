@@ -125,6 +125,12 @@ it("relaunches only after native workspace selection and explicit confirmation",
   const open = template.find(item => item.label === "File")!.submenu!.find(item => item.label === "Open Workspace…")!.click!;
   shell.dialog.showOpenDialog.mockResolvedValueOnce({ canceled: true, filePaths: [] });
   await open();
+  expect(shell.dialog.showOpenDialog).toHaveBeenLastCalledWith(shell.win, {
+    title: "Select Workspace",
+    buttonLabel: "Select Workspace",
+    message: "Select a folder to use as your workspace.",
+    properties: ["openDirectory"],
+  });
   expect(shell.app.relaunch).not.toHaveBeenCalled();
   shell.dialog.showOpenDialog.mockResolvedValue({ canceled: false, filePaths: [other] });
   shell.dialog.showMessageBox.mockResolvedValueOnce({ response: 1 });
