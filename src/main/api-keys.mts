@@ -31,7 +31,7 @@ async function headerKeyVariable(modelsPath: string, providerId: string): Promis
 // Pi interprets dollar references and leading exclamation marks in stored keys.
 // Treat user-entered keys as literal secrets, never credential commands.
 function literalKey(value: string): string {
-  const escaped = value.replaceAll("$", () => "$");
+  const escaped = value.replaceAll("$", () => "$$");
   return escaped.startsWith("!") ? "$" + escaped : escaped;
 }
 
@@ -67,7 +67,7 @@ export function createApiKeyBridge(agentDir: string): ApiKeyBridge {
       })).sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id));
     }),
     saveApiKey: (providerId, key) => serialize(async () => {
-      if (!key.trim() || key.length > 16384 || /[\u0000-\u001f\u007f]/.test(key)) throw new Error("Invalid API key");
+      if (!key.trim() || key.length > 16384 || Array.from(key).some(char => char.charCodeAt(0) < 32 || char.charCodeAt(0) === 127)) throw new Error("Invalid API key");
       const models = await runtime();
       const provider = requireProvider(models, providerId);
       const previous = rejectOAuth(providerId);
