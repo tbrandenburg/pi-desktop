@@ -41,6 +41,8 @@ async function launch(workspace, restore = false) {
   app = await electron.launch({
     executablePath: resolve("release/linux-unpacked/pi-desktop"),
     args: [...(restore ? [] : [workspace]), "--user-data-dir=" + dirs["user-data"], "--disable-gpu"],
+    // Observe Electron’s real appearance rather than Playwright’s default light emulation.
+    colorScheme: null,
     chromiumSandbox: false, env, timeout: 45000,
   });
   try {
@@ -69,9 +71,18 @@ async function expectAppearance(mode) {
   assert.equal(appearance.source, mode);
   assert.deepEqual(appearance.checked, [mode]);
   if (mode !== "system") assert.equal(appearance.dark, mode === "dark");
-  await page.waitForFunction(dark => document.documentElement.classList.contains("dark") === dark
-    && matchMedia("(prefers-color-scheme: dark)").matches === dark
-    && getComputedStyle(document.documentElement).colorScheme === (dark ? "dark" : "light"), appearance.dark);
+  try {
+    await page.waitForFunction(dark => document.documentElement.classList.contains("dark") === dark
+      && matchMedia("(prefers-color-scheme: dark)").matches === dark
+      && getComputedStyle(document.documentElement).colorScheme === (dark ? "dark" : "light"), appearance.dark);
+  } catch (error) {
+    console.error("Appearance mismatch:", { native: appearance, renderer: await page.evaluate(() => ({
+      darkClass: document.documentElement.classList.contains("dark"),
+      darkMedia: matchMedia("(prefers-color-scheme: dark)").matches,
+      colorScheme: getComputedStyle(document.documentElement).colorScheme,
+    })) });
+    throw error;
+  }
 }
 async function chooseAppearance(label) {
   // Invoke the real native MenuItem handler (not a renderer-only theme mock).
