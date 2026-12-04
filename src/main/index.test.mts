@@ -176,3 +176,10 @@ it("checks sender and sanitizes invalid credential requests", async () => {
   await expect(call("saveApiKey", "", "synthetic-secret")).rejects.toThrow("Could not manage API key");
   await expect(call("removeApiKey", "")).rejects.toThrow("Could not manage API key");
 });
+
+it("opens credential settings only through the named native menu event", () => {
+  const menu = menuTemplate as Array<{ label?: string; submenu?: Array<{ label?: string; click?: () => void }> }>;
+  const action = menu.find(item => item.label === "File")!.submenu!.find(item => item.label === "Manage API keys…")!;
+  action.click!();
+  expect(shell.contents.send).toHaveBeenCalledWith("pi:manageApiKeys");
+});

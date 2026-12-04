@@ -93,6 +93,15 @@ async function chooseAppearance(label) {
   }, label);
   await expectAppearance(label.toLowerCase());
 }
+async function openApiKeySettings() {
+  // Invoke the actual native File menu handler, not a renderer-only shortcut.
+  await app.evaluate(({ Menu, BrowserWindow }) => {
+    const file = Menu.getApplicationMenu().items.find(item => item.label === "File");
+    const item = file.submenu.items.find(item => item.label === "Manage API keys…");
+    item.click(item, BrowserWindow.getFocusedWindow(), {});
+  });
+  await page.getByRole("dialog", { name: "Manage API keys" }).waitFor();
+}
 async function close() {
   if (app) {
     await app.close();
@@ -191,6 +200,7 @@ try {
     // the extension-only model without requiring any chat prompt.
     await selectModel(extensionProvider, extensionModel, extensionName);
     assert.equal(await user().count(), 0, "Extension model must be selectable before the first message");
+    assert.equal(await page.getByRole("button", { name: "Manage API keys" }).count(), 0);
     await screenshot("00-extension-model-before-first-message");
     await send("Show me a small Python example for reading a JSON file.");
     await answer("No third-party packages are needed.");
@@ -201,7 +211,9 @@ try {
   if (!live) {
     // Set up the profile after a real session already exists. The picker must
     // refresh without replacing that session, and Pi must send the custom header.
-    await page.getByRole("button", { name: "Manage API keys" }).click();
+    // The composer remains the stock model picker, even before authentication.
+    assert.equal(await page.getByRole("button", { name: "Manage API keys" }).count(), 0);
+    await openApiKeySettings();
     const dialog = page.getByRole("dialog", { name: "Manage API keys" });
     await dialog.getByLabel("Provider", { exact: true }).selectOption(provider);
     await dialog.getByText("Not configured", { exact: true }).waitFor();
@@ -223,8 +235,38 @@ try {
     await dialog.getByRole("button", { name: "Close", exact: true }).click();
     const stored = JSON.parse(await readFile(join(dirs.agent, "auth.json"), "utf8"));
     assert.equal(stored[provider].env.PI_E2E_GATEWAY_KEY, "fixture-key");
+    assert.equal(await page.getByRole("button", { name: "Manage API keys" }).count(), 0);
   }
   await selectModel();
+  if (!live) {
+    // Remove the selected provider's real stored credential and exercise Pi's
+    // own missing-key preflight. The recovery action must not send a request.
+    await openApiKeySettings();
+    const settings = page.getByRole("dialog", { name: "Manage API keys" });
+    await settings.getByLabel("Provider", { exact: true }).selectOption(provider);
+    await settings.getByRole("button", { name: "Remove key" }).click();
+    await settings.getByText("Stored key removed.").waitFor();
+    await settings.getByRole("button", { name: "Close", exact: true }).click();
+    const before = fixture.requests.length;
+    await composer().fill("E2E_MISSING_KEY");
+    await page.getByRole("button", { name: "Send message", exact: true }).click();
+    const notice = page.getByRole("alert").filter({ hasText: "Configure an API key to use this model." });
+    await notice.waitFor({ timeout });
+    await stop().waitFor({ state: "hidden", timeout });
+    assert.equal(fixture.requests.length, before, "Missing credentials must be rejected before inference");
+    await screenshot("00c-auth-required");
+    await notice.getByRole("button", { name: "Configure API key", exact: true }).click();
+    const recovery = page.getByRole("dialog", { name: "Manage API keys" });
+    await recovery.getByText("Not configured", { exact: true }).waitFor();
+    assert.equal(await recovery.getByLabel("Provider", { exact: true }).inputValue(), provider);
+    await recovery.getByLabel("API key", { exact: true }).fill("fixture-key");
+    await recovery.getByRole("button", { name: "Save API key" }).click();
+    await recovery.getByText("API key saved.").waitFor();
+    await recovery.getByRole("button", { name: "Close", exact: true }).click();
+    await notice.waitFor({ state: "hidden" });
+    assert.equal(await page.getByRole("button", { name: "Configure API key", exact: true }).count(), 0);
+    await selectModel();
+  }
   await screenshot("01-model-selected");
   const first = live ? "Reply with exactly KILO_E2E_OK. Do not use tools." : "E2E_STREAM";
   await send(first);

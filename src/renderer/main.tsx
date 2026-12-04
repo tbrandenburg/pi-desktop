@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { createContext, useCallback, useContext, useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { AssistantRuntimeProvider, useAui, useAuiState } from "@assistant-ui/react";
 import {
@@ -14,19 +14,31 @@ import { TooltipProvider } from "@/components/ui/tooltip";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { ApiKeyDialog } from "./api-key-dialog";
-import type { ApiKeyBridge } from "../shared/api-keys.js";
+import { missingApiKey } from "./auth-error";
+import type { ApiKeyMenuBridge } from "../shared/api-keys.js";
 import "./styles.css";
 
 declare global {
-  interface Window { pi: ApiKeyBridge & { client: PiClient; workspace(): Promise<string>; version(): Promise<string> } }
+  interface Window { pi: ApiKeyMenuBridge & { client: PiClient; workspace(): Promise<string>; version(): Promise<string> } }
 }
 const client = window.pi.client;
 const threadComponents = { ComposerExtra: ModelPicker };
+const AuthUi = createContext<{ revision: number; report: (error: unknown) => boolean }>({ revision: 0, report: () => false });
 
 function App() {
+  const [authRevision, setAuthRevision] = useState(0);
+  // undefined = closed, null = general setup, string = specific provider.
+  const [authTarget, setAuthTarget] = useState<string | null>();
   const [workspace, setWorkspace] = useState("");
   const [error, setError] = useState("");
   useEffect(() => { void window.pi.workspace().then(setWorkspace).catch(e => setError(String(e))); }, []);
+  useEffect(() => window.pi.onManageApiKeys(() => setAuthTarget(null)), []);
+  const reportAuthError = useCallback((error: unknown) => {
+    if (!missingApiKey(String(error))) return false;
+    setError(String(error));
+    return true;
+  }, []);
+  const authError = missingApiKey(error);
   const runtime = usePiRuntime({ client, onError: e => setError(String(e)) });
   return (
     <AssistantRuntimeProvider runtime={runtime}>
@@ -37,16 +49,24 @@ function App() {
             <span className="min-w-0 truncate text-muted-foreground" title={workspace}>{workspace || "Loading workspace…"}</span>
           </header>
           {error && <div role="alert" className="flex items-center justify-between gap-2 border-b p-2 text-destructive">
-            <span>{error}</span><Button variant="ghost" size="sm" onClick={() => setError("")}>Dismiss</Button>
+            <span>{authError ? "Configure an API key to use this model." : error}</span>
+            <div className="flex shrink-0 gap-1">
+              {authError && <Button variant="outline" size="sm" onClick={() => setAuthTarget(authError.provider ?? null)}>Configure API key</Button>}
+              <Button variant="ghost" size="sm" onClick={() => setError("")}>Dismiss</Button>
+            </div>
           </div>}
           <div className="flex min-h-0 flex-1">
             <aside className="w-64 shrink-0 overflow-auto border-r p-2"><ThreadList /></aside>
             <main className="flex min-w-0 flex-1 flex-col">
-              <div className="min-h-0 flex-1"><Thread components={threadComponents} /></div>
+              <div className="min-h-0 flex-1"><AuthUi.Provider value={{ revision: authRevision, report: reportAuthError }}><Thread components={threadComponents} /></AuthUi.Provider></div>
               <HostUi />
             </main>
           </div>
         </div>
+        <ApiKeyDialog target={authTarget} onClose={() => setAuthTarget(undefined)} onChanged={() => {
+          setAuthRevision(value => value + 1);
+          setError(value => missingApiKey(value) ? "" : value);
+        }} />
       </TooltipProvider>
     </AssistantRuntimeProvider>
   );
@@ -58,7 +78,7 @@ function ModelPicker() {
   const threadId = useAuiState(s => s.threadListItem.externalId ?? s.threadListItem.remoteId);
   const { setModel, setThinkingLevel, status } = usePiRuntimeExtras();
   const [models, setModels] = useState<PiModelInfo[]>([]);
-  const [authRevision, setAuthRevision] = useState(0);
+  const { revision: authRevision, report: reportAuthError } = useContext(AuthUi);
   const [error, setError] = useState("");
   const key = (m: { provider: string; modelId: string }) => JSON.stringify([m.provider, m.modelId]);
   useEffect(() => {
@@ -68,9 +88,9 @@ function ModelPicker() {
     if (!threadId) return;
     void client.getAvailableModels({ threadId })
       .then(items => { if (active) setModels(items); })
-      .catch(e => { if (active) setError(String(e)); });
+      .catch(e => { if (active && !reportAuthError(e)) setError(String(e)); });
     return () => { active = false; };
-  }, [threadId, authRevision]);
+  }, [threadId, authRevision, reportAuthError]);
   const config = session?.config;
   const selected = config?.provider && config.modelId ? key({ provider: config.provider, modelId: config.modelId }) : "";
   const options = models.map(m => ({
@@ -78,16 +98,19 @@ function ModelPicker() {
     efforts: m.availableThinkingLevels?.map(level => ({ id: level, name: level })),
   }));
   return <div className="min-w-0">
-    <div className="flex flex-wrap items-center gap-1">
     <ModelSelectorRoot models={options} value={selected} effort={config?.thinkingLevel}
       onOpenChange={open => {
         // Initialize through assistant-ui's own thread lifecycle so the picker
         // reads Pi's real session registry, including extension providers.
-        if (open && !threadId) void aui.threadListItem.initialize().catch(e => setError(String(e)));
+        if (open && !threadId) void aui.threadListItem.initialize().catch(e => {
+          if (!reportAuthError(e)) setError(String(e));
+        });
       }}
       onValueChange={value => {
         const model = models.find(m => key(m) === value);
-        if (model) void setModel({ provider: model.provider, modelId: model.modelId }).catch(e => setError(String(e)));
+        if (model) void setModel({ provider: model.provider, modelId: model.modelId }).catch(e => {
+          if (!reportAuthError(e)) setError(String(e));
+        });
       }}
       onEffortChange={value => {
         const level = models.find(m => key(m) === selected)?.availableThinkingLevels?.find(l => l === value);
@@ -98,8 +121,6 @@ function ModelPicker() {
       </ModelSelectorTrigger>
       <ModelSelectorContent searchable />
     </ModelSelectorRoot>
-    <ApiKeyDialog disabled={status === "running"} onChanged={() => setAuthRevision(value => value + 1)} />
-    </div>
     {error && <p role="alert" className="text-destructive text-xs">{error}</p>}
   </div>;
 }

@@ -187,6 +187,10 @@ async function start(workspace: string, saveTheme: (theme: Theme) => void) {
         app.relaunch({ args: app.isPackaged ? [next] : [app.getAppPath(), next] });
         app.quit();
       }},
+      { label: "Manage API keys…", click: () => {
+        if (!win.isDestroyed()) win.webContents.send("pi:manageApiKeys");
+      }},
+      { type: "separator" },
       { role: "quit" },
     ]},
     { role: "editMenu" },

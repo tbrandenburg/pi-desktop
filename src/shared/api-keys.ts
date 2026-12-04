@@ -12,3 +12,8 @@ export interface ApiKeyBridge {
   saveApiKey(providerId: string, key: string): Promise<void>;
   removeApiKey(providerId: string): Promise<void>;
 }
+
+/** Renderer-only subscription to the native menu action; no IPC event is exposed. */
+export interface ApiKeyMenuBridge extends ApiKeyBridge {
+  onManageApiKeys(listener: () => void): () => void;
+}

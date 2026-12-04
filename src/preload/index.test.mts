@@ -10,8 +10,8 @@ vi.mock("electron", () => ({
   contextBridge: { exposeInMainWorld: transport.expose },
   ipcRenderer: { invoke: transport.invoke, on: transport.on, removeListener: transport.removeListener },
 }));
-import type { ApiKeyBridge } from "../shared/api-keys.js" with { "resolution-mode": "import" };
-let bridge: ApiKeyBridge & { client: PiClient; workspace(): Promise<string>; version(): Promise<string> };
+import type { ApiKeyMenuBridge } from "../shared/api-keys.js" with { "resolution-mode": "import" };
+let bridge: ApiKeyMenuBridge & { client: PiClient; workspace(): Promise<string>; version(): Promise<string> };
 beforeAll(async () => {
   await import("./index.cjs");
   expect(transport.expose).toHaveBeenCalledTimes(1);
@@ -20,7 +20,7 @@ beforeAll(async () => {
 });
 
 it("exposes only the named bridge, never arbitrary IPC or Node access", async () => {
-  expect(Object.keys(bridge).sort()).toEqual(["client", "listProviderAuth", "removeApiKey", "saveApiKey", "version", "workspace"]);
+  expect(Object.keys(bridge).sort()).toEqual(["client", "listProviderAuth", "onManageApiKeys", "removeApiKey", "saveApiKey", "version", "workspace"]);
   expect(Object.keys(bridge.client).sort()).toEqual([
     "archiveThread", "cancelRun", "clearQueue", "createThread", "deleteThread", "getAvailableModels",
     "getThread", "listThreads", "renameThread", "respondToHostUiRequest", "sendMessage",
@@ -78,4 +78,15 @@ it("forwards only named credential operations", async () => {
   expect(transport.invoke.mock.calls.slice(-3)).toEqual([
     ["pi:listProviderAuth"], ["pi:saveApiKey", "fixture", "synthetic"], ["pi:removeApiKey", "fixture"],
   ]);
+});
+
+it("subscribes to the native settings action without exposing IPC event data", () => {
+  const listener = vi.fn();
+  const unsubscribe = bridge.onManageApiKeys(listener);
+  const [channel, receive] = transport.on.mock.calls.at(-1)!;
+  expect(channel).toBe("pi:manageApiKeys");
+  receive({ sender: "untrusted fixture" }, "unexpected payload");
+  expect(listener).toHaveBeenCalledWith();
+  unsubscribe();
+  expect(transport.removeListener).toHaveBeenCalledWith("pi:manageApiKeys", receive);
 });
