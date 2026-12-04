@@ -3,7 +3,12 @@ import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node
 import { join } from "node:path";
 import { z } from "zod";
 
-const schema = z.object({ lastWorkspace: z.string().min(1).optional() });
+const theme = z.enum(["system", "light", "dark"]);
+const schema = z.object({
+  lastWorkspace: z.string().min(1).optional(),
+  theme: theme.optional().catch(undefined),
+});
+export type Theme = z.infer<typeof theme>;
 export type Preferences = z.infer<typeof schema>;
 
 export function readPreferences(userData: string): Preferences {

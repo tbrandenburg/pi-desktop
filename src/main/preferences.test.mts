@@ -35,3 +35,14 @@ it("cleans up temporary files when replacement fails", () => {
   expect(() => writePreferences(root, { lastWorkspace: root })).toThrow();
   expect(readdirSync(root)).toEqual(["preferences.json"]);
 });
+
+it.each(["system", "light", "dark"] as const)("round-trips the %s appearance preference alongside the workspace", theme => {
+  writePreferences(root, { lastWorkspace: root, theme });
+  expect(readPreferences(root)).toEqual({ lastWorkspace: root, theme });
+});
+
+it("ignores an unknown appearance without discarding the remembered workspace", () => {
+  writeFileSync(join(root, "preferences.json"), JSON.stringify({ lastWorkspace: root, theme: "invalid" }));
+  expect(readPreferences(root).lastWorkspace).toBe(root);
+  expect(readPreferences(root).theme).toBeUndefined();
+});
