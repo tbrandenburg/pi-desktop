@@ -31,29 +31,27 @@ function App() {
   useEffect(() => { void window.pi.workspace().then(setWorkspace).catch(e => setError(String(e))); }, []);
   const runtime = usePiRuntime({ client, onError: e => setError(String(e)) });
   return (
-    <AuthRevision.Provider value={authRevision}>
-      <AssistantRuntimeProvider runtime={runtime}>
-        <TooltipProvider>
-          <div className="flex h-dvh flex-col">
-            <header className="flex items-center gap-3 border-b px-4 py-2 text-sm">
-              <strong>pi-desktop</strong>
-              <span className="min-w-0 truncate text-muted-foreground" title={workspace}>{workspace || "Loading workspace…"}</span>
-            </header>
-            {error && <div role="alert" className="flex items-center justify-between gap-2 border-b p-2 text-destructive">
-              <span>{error}</span><Button variant="ghost" size="sm" onClick={() => setError("")}>Dismiss</Button>
-            </div>}
-            <div className="flex min-h-0 flex-1">
-              <aside className="w-64 shrink-0 overflow-auto border-r p-2"><ThreadList /></aside>
-              <main className="flex min-w-0 flex-1 flex-col">
-                <div className="min-h-0 flex-1"><Thread components={threadComponents} /></div>
-                <HostUi />
-              </main>
-            </div>
+    <AssistantRuntimeProvider runtime={runtime}>
+      <TooltipProvider>
+        <div className="flex h-dvh flex-col">
+          <header className="flex items-center gap-3 border-b px-4 py-2 text-sm">
+            <strong>pi-desktop</strong>
+            <span className="min-w-0 truncate text-muted-foreground" title={workspace}>{workspace || "Loading workspace…"}</span>
+          </header>
+          {error && <div role="alert" className="flex items-center justify-between gap-2 border-b p-2 text-destructive">
+            <span>{error}</span><Button variant="ghost" size="sm" onClick={() => setError("")}>Dismiss</Button>
+          </div>}
+          <div className="flex min-h-0 flex-1">
+            <aside className="w-64 shrink-0 overflow-auto border-r p-2"><ThreadList /></aside>
+            <main className="flex min-w-0 flex-1 flex-col">
+              <div className="min-h-0 flex-1"><AuthRevision.Provider value={authRevision}><Thread components={threadComponents} /></AuthRevision.Provider></div>
+              <HostUi />
+            </main>
           </div>
-          <ApiKeyDialog onChanged={() => setAuthRevision(value => value + 1)} />
-        </TooltipProvider>
-      </AssistantRuntimeProvider>
-    </AuthRevision.Provider>
+        </div>
+        <ApiKeyDialog onChanged={() => setAuthRevision(value => value + 1)} />
+      </TooltipProvider>
+    </AssistantRuntimeProvider>
   );
 }
 
