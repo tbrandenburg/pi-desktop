@@ -2,7 +2,7 @@
   "name": "pi-desktop",
   "private": true,
   "version": "0.13.3",
-  "description": "Pi Desktop — Pi coding agent with assistant-ui",
+  "description": "pi-desktop — Pi coding agent with assistant-ui",
   "author": "tbrandenburg",
   "desktopName": "dev.pi.desktop",
   "license": "MIT",

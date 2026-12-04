@@ -16,7 +16,7 @@ const shell = vi.hoisted(() => {
   return {
     handlers, frame, contents, win,
     BrowserWindow: vi.fn(function (_options: unknown) { return win; }),
-    app: { isPackaged: true, whenReady: async () => {}, on: vi.fn(), getVersion: () => "0.0.0-test", quit: vi.fn(), exit: vi.fn(), relaunch: vi.fn() },
+    app: { isPackaged: true, getName: () => "pi-desktop", commandLine: { hasSwitch: () => false }, getPath: vi.fn(), setPath: vi.fn(), whenReady: async () => {}, on: vi.fn(), getVersion: () => "0.0.0-test", quit: vi.fn(), exit: vi.fn(), relaunch: vi.fn() },
     dialog: { showOpenDialog: vi.fn(), showMessageBox: vi.fn() },
     menu: { buildFromTemplate: vi.fn((template: unknown) => template), setApplicationMenu: vi.fn() },
   };
@@ -49,9 +49,11 @@ beforeAll(async () => {
   process.argv = ["pi-desktop", "--inspect=0", workspace];
   vi.stubEnv("PI_CODING_AGENT_DIR", agentDir);
   vi.stubEnv("PI_OFFLINE", "1");
+  shell.app.getPath.mockReturnValue(root);
   const { startup } = await import("./index.mjs");
   await startup;
   expect(shell.app.exit).not.toHaveBeenCalled();
+  expect(shell.app.setPath).toHaveBeenCalledWith("userData", join(root, ".pi-desktop"));
   expect(shell.win.loadFile).toHaveBeenCalledWith(entry);
   shell.frame.url = pathToFileURL(entry).href;
   // Vitest clears spies between tests; capture the actual startup registrations.

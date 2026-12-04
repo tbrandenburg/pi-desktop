@@ -1,8 +1,8 @@
 <div align="center">
 
-<img src="assets/icon.png" width="96" height="96" alt="Pi Desktop icon" />
+<img src="assets/icon.png" width="96" height="96" alt="pi-desktop icon" />
 
-# Pi Desktop
+# pi-desktop
 
 **A portable AI agent desktop app for everyone — no vendor lock-in, no dev tools required.**
 
@@ -29,7 +29,7 @@
 ---
 
 > [!NOTE]
-> 🧪 **Young project, moving fast.** Pi Desktop is under active, early-stage
+> 🧪 **Young project, moving fast.** pi-desktop is under active, early-stage
 > development — expect rough edges and breaking changes between releases
 > while things settle. We're optimistic about where this is headed (and
 > having a lot of geeky fun building it) — feedback and issues are very
@@ -40,7 +40,7 @@
 > [feedback thread](https://github.com/tbrandenburg/pi-desktop/discussions/80) —
 > no need for a formal bug report if it's not quite one yet.
 
-Pi Desktop is a downloadable, double-click desktop app that runs a real
+pi-desktop is a downloadable, double-click desktop app that runs a real
 **agent** — not just a chat box — built on
 [Pi](https://github.com/earendil-works/pi), [assistant-ui](https://github.com/assistant-ui/assistant-ui)
 and [Electron](https://www.electronjs.org/).
@@ -50,22 +50,22 @@ as the Pi CLI, with a graphical chat interface, searchable model picker,
 streaming Markdown and one-click cancellation.
 
 **No vendor lock-in.** Choose from Pi's supported providers, custom API
-endpoints or your own provider extensions. Pi Desktop does not implement
+endpoints or your own provider extensions. pi-desktop does not implement
 another agent runtime or provider catalog.
 
-**Build your own distribution.** Use the [Pi Desktop Distribution Template](https://github.com/tbrandenburg/pi-desktop-distribution-template)
+**Build your own distribution.** Use the [pi-desktop distribution template](https://github.com/tbrandenburg/pi-desktop-distribution-template)
 to ship your own model providers, native Pi extensions, settings and branding
-as Windows, Linux and macOS binaries — without forking or patching Pi Desktop.
+as Windows, Linux and macOS binaries — without forking or patching pi-desktop.
 
 <div align="center">
 
-<img src="assets/screenshot.png" alt="Pi Desktop running a real packaged chat with streaming Markdown and a model picker" width="850" />
+<img src="assets/screenshot.png" alt="pi-desktop running a real packaged chat with streaming Markdown and a model picker" width="850" />
 
 <sub>Actual packaged application, captured with an isolated deterministic test provider.</sub>
 
 <br />
 
-[**Download Pi Desktop**](https://github.com/tbrandenburg/pi-desktop/releases/latest)
+[**Download pi-desktop**](https://github.com/tbrandenburg/pi-desktop/releases/latest)
 
 </div>
 
@@ -137,7 +137,9 @@ or browser bridge.
 
 ## Configuration
 
-**Configure Pi, not Pi Desktop.** The app uses the normal
+The official packaged app keeps desktop application data in `.pi-desktop` under Electron’s OS application data directory (`%APPDATA%` on Windows, `~/Library/Application Support` on macOS, `$XDG_CONFIG_HOME` or `~/.config` on Linux). On upgrade, with all old app instances closed, the previous `Pi Desktop` directory is renamed if the new location does not exist. See [distribution and upgrade notes](docs/distributions.md). Native Pi data remains independent.
+
+**Configure Pi, not pi-desktop.** The app uses the normal
 [Pi agent configuration](https://pi.dev), including:
 
 | Location | Purpose |
@@ -152,7 +154,7 @@ or browser bridge.
 | `<workspace>/.pi/` | Project-local resources, subject to project trust |
 
 Use `PI_CODING_AGENT_DIR` to select an alternative Pi profile. Install
-extensions using the normal Pi CLI, then restart Pi Desktop. Providers
+extensions using the normal Pi CLI, then restart pi-desktop. Providers
 registered by extensions are discoverable when the model picker initializes
 a new session. This can create an empty conversation in the sidebar.
 
@@ -167,7 +169,7 @@ a new session. This can create an empty conversation in the sidebar.
 
 ### Customized distributions
 
-Downstream packagers can include optional native Pi configuration and extensions without patching application source. See [the bundled resource convention](docs/distributions.md) and the [distribution template](https://github.com/tbrandenburg/pi-desktop-distribution-template). The standard Pi Desktop build remains unbundled.
+Downstream packagers can include optional native Pi configuration and extensions without patching application source. See [the bundled resource convention](docs/distributions.md) and the [distribution template](https://github.com/tbrandenburg/pi-desktop-distribution-template). The standard pi-desktop build remains unbundled.
 
 ## Philosophy
 
@@ -287,7 +289,7 @@ using the bug report or feature request template.
 
 ## Acknowledgments
 
-Pi Desktop is an integration of [Pi](https://pi.dev),
+pi-desktop is an integration of [Pi](https://pi.dev),
 [assistant-ui](https://github.com/assistant-ui/assistant-ui) and
 [Electron](https://www.electronjs.org/). Credit for the agent runtime and
 model ecosystem goes to Pi's maintainers, and for the chat interface to

@@ -5,6 +5,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { z } from "zod";
 import { seedBundledProfile } from "./bundled-profile.mjs";
 import { createWorkspaceHandlers } from "./workspace-client.mjs";
+import { configureUserData } from "./user-data.mjs";
 
 async function selectWorkspace() {
   // Electron launch switches can precede the workspace positional argument.
@@ -18,12 +19,14 @@ async function selectWorkspace() {
 }
 
 // Electron ESM must finish evaluating before the ready event is emitted.
-export const startup = app.whenReady().then(async () => {
+export const startup = (async () => {
+  configureUserData(app);
+  await app.whenReady();
   const workspace = await selectWorkspace();
   if (!workspace) { app.quit(); return; }
   await start(workspace);
-}).catch((error: unknown) => {
-  console.error("Pi Desktop startup failed", error);
+})().catch((error: unknown) => {
+  console.error("pi-desktop startup failed", error);
   app.exit(1);
 });
 
@@ -58,7 +61,7 @@ async function start(workspace: string) {
   const here = dirname(fileURLToPath(import.meta.url));
   const entry = join(here, "../../dist-renderer/index.html");
   const win = new BrowserWindow({
-    title: "Pi Desktop", width: 1100, height: 760,
+    title: "pi-desktop", width: 1100, height: 760,
     webPreferences: {
       preload: join(here, "../preload/index.cjs"),
       contextIsolation: true, sandbox: true, nodeIntegration: false,

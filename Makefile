@@ -228,7 +228,7 @@ install-app-linux:
 	printf '%s\n' \
 		"[Desktop Entry]" \
 		"Type=Application" \
-		"Name=Pi Desktop" \
+		"Name=pi-desktop" \
 		"Comment=Pi coding agent with assistant-ui" \
 		"Exec=\"$$share_dir/pi-desktop.AppImage\"" \
 		"Icon=$$share_dir/icon.png" \
