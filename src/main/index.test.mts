@@ -168,3 +168,11 @@ it("rejects unsupported TUI commands locally through the real SDK, even without 
     .rejects.toThrow("Restart pi-desktop to reload agent resources.");
   await call("deleteThread", id);
 });
+
+it("checks sender and sanitizes invalid credential requests", async () => {
+  for (const name of ["listProviderAuth", "saveApiKey", "removeApiKey"]) {
+    expect(() => shell.handlers.get("pi:" + name)!({ sender: {}, senderFrame: shell.frame })).toThrow("Untrusted IPC sender");
+  }
+  await expect(call("saveApiKey", "", "synthetic-secret")).rejects.toThrow("Could not manage API key");
+  await expect(call("removeApiKey", "")).rejects.toThrow("Could not manage API key");
+});

@@ -10,7 +10,8 @@ vi.mock("electron", () => ({
   contextBridge: { exposeInMainWorld: transport.expose },
   ipcRenderer: { invoke: transport.invoke, on: transport.on, removeListener: transport.removeListener },
 }));
-let bridge: { client: PiClient; workspace(): Promise<string>; version(): Promise<string> };
+import type { ApiKeyBridge } from "../shared/api-keys.js" with { "resolution-mode": "import" };
+let bridge: ApiKeyBridge & { client: PiClient; workspace(): Promise<string>; version(): Promise<string> };
 beforeAll(async () => {
   await import("./index.cjs");
   expect(transport.expose).toHaveBeenCalledTimes(1);
@@ -19,7 +20,7 @@ beforeAll(async () => {
 });
 
 it("exposes only the named bridge, never arbitrary IPC or Node access", async () => {
-  expect(Object.keys(bridge).sort()).toEqual(["client", "version", "workspace"]);
+  expect(Object.keys(bridge).sort()).toEqual(["client", "listProviderAuth", "removeApiKey", "saveApiKey", "version", "workspace"]);
   expect(Object.keys(bridge.client).sort()).toEqual([
     "archiveThread", "cancelRun", "clearQueue", "createThread", "deleteThread", "getAvailableModels",
     "getThread", "listThreads", "renameThread", "respondToHostUiRequest", "sendMessage",
@@ -68,4 +69,13 @@ it("reports rejected subscriptions and stops delivering errors after unsubscribe
   bridge.client.subscribe("foreign", inactive)();
   await Promise.resolve();
   expect(inactive).not.toHaveBeenCalled();
+});
+
+it("forwards only named credential operations", async () => {
+  await bridge.listProviderAuth();
+  await bridge.saveApiKey("fixture", "synthetic");
+  await bridge.removeApiKey("fixture");
+  expect(transport.invoke.mock.calls.slice(-3)).toEqual([
+    ["pi:listProviderAuth"], ["pi:saveApiKey", "fixture", "synthetic"], ["pi:removeApiKey", "fixture"],
+  ]);
 });

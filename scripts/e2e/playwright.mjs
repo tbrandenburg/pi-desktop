@@ -158,12 +158,13 @@ try {
   }
   await writeFile(join(dirs.agent, "models.json"), JSON.stringify({ providers: {
     [provider]: { baseUrl, api: "openai-completions",
+      ...(!live ? { apiKey: "$PI_E2E_GATEWAY_KEY", headers: { "x-fixture-key": "$PI_E2E_GATEWAY_KEY" } } : {}),
       models: [{ id: model, name, reasoning: false, input: ["text"], contextWindow: 32768, maxTokens: 1024,
         cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 } }] },
   }}));
   // Synthetic credential (or Kilo's anonymous sentinel), not an account secret.
-  await writeFile(join(dirs.agent, "auth.json"), JSON.stringify({ [provider]: {
-    type: "api_key", key: live ? "anonymous" : "fixture-key",
+  if (live) await writeFile(join(dirs.agent, "auth.json"), JSON.stringify({ [provider]: {
+    type: "api_key", key: "anonymous",
   }}), { mode: 0o600 });
   await writeFile(join(dirs.agent, "settings.json"), JSON.stringify({
     defaultProvider: provider, defaultModel: model, defaultThinkingLevel: "off",
@@ -196,6 +197,32 @@ try {
     assert.equal(await assistant().locator("pre").filter({ hasText: "json.load(file)" }).count(), 1);
     assert.equal(fixture.requests.at(-1).model, extensionModel);
     await screenshot("00a-extension-first-reply");
+  }
+  if (!live) {
+    // Set up the profile after a real session already exists. The picker must
+    // refresh without replacing that session, and Pi must send the custom header.
+    await page.getByRole("button", { name: "Manage API keys" }).click();
+    const dialog = page.getByRole("dialog", { name: "Manage API keys" });
+    await dialog.getByLabel("Provider", { exact: true }).selectOption(provider);
+    await dialog.getByText("Not configured", { exact: true }).waitFor();
+    await dialog.getByLabel("API key", { exact: true }).fill("fixture-initial-key");
+    await dialog.getByRole("button", { name: "Save API key" }).click();
+    await dialog.getByText("API key saved.").waitFor();
+    await dialog.getByLabel("API key", { exact: true }).fill("fixture-key");
+    await dialog.getByRole("button", { name: "Replace API key" }).click();
+    await dialog.getByText("API key saved.").waitFor();
+    await dialog.getByRole("button", { name: "Remove key" }).click();
+    await dialog.getByText("Stored key removed.").waitFor();
+    await dialog.getByText("Not configured", { exact: true }).waitFor();
+    await dialog.getByLabel("API key", { exact: true }).fill("fixture-key");
+    await dialog.getByRole("button", { name: "Save API key" }).click();
+    await dialog.getByText("API key saved.").waitFor();
+    // Only synthetic fixture credentials are used; the input is cleared.
+    assert.equal(await dialog.getByLabel("API key", { exact: true }).inputValue(), "");
+    await screenshot("00b-api-key-configured");
+    await dialog.getByRole("button", { name: "Close", exact: true }).click();
+    const stored = JSON.parse(await readFile(join(dirs.agent, "auth.json"), "utf8"));
+    assert.equal(stored[provider].env.PI_E2E_GATEWAY_KEY, "fixture-key");
   }
   await selectModel();
   await screenshot("01-model-selected");

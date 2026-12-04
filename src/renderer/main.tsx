@@ -13,10 +13,12 @@ import {
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
+import { ApiKeyDialog } from "./api-key-dialog";
+import type { ApiKeyBridge } from "../shared/api-keys.js";
 import "./styles.css";
 
 declare global {
-  interface Window { pi: { client: PiClient; workspace(): Promise<string>; version(): Promise<string> } }
+  interface Window { pi: ApiKeyBridge & { client: PiClient; workspace(): Promise<string>; version(): Promise<string> } }
 }
 const client = window.pi.client;
 const threadComponents = { ComposerExtra: ModelPicker };
@@ -56,6 +58,7 @@ function ModelPicker() {
   const threadId = useAuiState(s => s.threadListItem.externalId ?? s.threadListItem.remoteId);
   const { setModel, setThinkingLevel, status } = usePiRuntimeExtras();
   const [models, setModels] = useState<PiModelInfo[]>([]);
+  const [authRevision, setAuthRevision] = useState(0);
   const [error, setError] = useState("");
   const key = (m: { provider: string; modelId: string }) => JSON.stringify([m.provider, m.modelId]);
   useEffect(() => {
@@ -67,7 +70,7 @@ function ModelPicker() {
       .then(items => { if (active) setModels(items); })
       .catch(e => { if (active) setError(String(e)); });
     return () => { active = false; };
-  }, [threadId]);
+  }, [threadId, authRevision]);
   const config = session?.config;
   const selected = config?.provider && config.modelId ? key({ provider: config.provider, modelId: config.modelId }) : "";
   const options = models.map(m => ({
@@ -75,6 +78,7 @@ function ModelPicker() {
     efforts: m.availableThinkingLevels?.map(level => ({ id: level, name: level })),
   }));
   return <div className="min-w-0">
+    <div className="flex flex-wrap items-center gap-1">
     <ModelSelectorRoot models={options} value={selected} effort={config?.thinkingLevel}
       onOpenChange={open => {
         // Initialize through assistant-ui's own thread lifecycle so the picker
@@ -94,6 +98,8 @@ function ModelPicker() {
       </ModelSelectorTrigger>
       <ModelSelectorContent searchable />
     </ModelSelectorRoot>
+    <ApiKeyDialog disabled={status === "running"} onChanged={() => setAuthRevision(value => value + 1)} />
+    </div>
     {error && <p role="alert" className="text-destructive text-xs">{error}</p>}
   </div>;
 }
