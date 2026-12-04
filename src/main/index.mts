@@ -1,4 +1,4 @@
-import { app, BrowserWindow, dialog, ipcMain, Menu, nativeTheme, type IpcMainInvokeEvent } from "electron";
+import { app, BrowserWindow, dialog, ipcMain, Menu, nativeTheme, type IpcMainInvokeEvent, type OpenDialogOptions } from "electron";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { z } from "zod";
@@ -8,6 +8,13 @@ import { configureUserData } from "./user-data.mjs";
 
 import { readPreferences, writePreferences, type Preferences, type Theme } from "./preferences.mjs";
 import { canonicalDirectory, selectWorkspace } from "./workspace-selection.mjs";
+
+const workspaceDialogOptions: OpenDialogOptions = {
+  title: "Select Workspace",
+  buttonLabel: "Select Workspace",
+  message: "Select a folder to use as your workspace.",
+  properties: ["openDirectory"],
+};
 
 // Electron ESM must finish evaluating before the ready event is emitted.
 export const startup = (async () => {
@@ -24,7 +31,7 @@ export const startup = (async () => {
   // Electron launch switches can precede the workspace positional argument.
   const arg = process.argv.slice(app.isPackaged ? 1 : 2).find(value => !value.startsWith("-"));
   const workspace = await selectWorkspace(arg, preferences.lastWorkspace, async () => {
-    const picked = await dialog.showOpenDialog({ properties: ["openDirectory"] });
+    const picked = await dialog.showOpenDialog(workspaceDialogOptions);
     return picked.canceled ? undefined : picked.filePaths[0];
   });
   if (!workspace) { app.quit(); return; }
@@ -176,7 +183,7 @@ async function start(workspace: string, saveTheme: (theme: Theme) => void) {
     ...(process.platform === "darwin" ? [{ role: "appMenu" as const }] : []),
     { label: "File", submenu: [
       { label: "Open Workspace…", accelerator: "CmdOrCtrl+O", click: async () => {
-        const picked = await dialog.showOpenDialog(win, { properties: ["openDirectory"] });
+        const picked = await dialog.showOpenDialog(win, workspaceDialogOptions);
         if (picked.canceled) return;
         const next = await canonicalDirectory(picked.filePaths[0]);
         if (!next || next === workspace) return;
