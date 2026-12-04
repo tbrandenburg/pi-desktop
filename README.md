@@ -87,6 +87,8 @@ as Windows, Linux and macOS binaries — without forking or patching pi-desktop.
   user-installed extensions. No desktop-specific provider plugins.
 - **Native workspace selection** 📂 — Choose a folder on first launch, then
   automatically reopen the last workspace. Switch using File → Open Workspace.
+- **Appearance** — Follow the system theme automatically, or choose Light or
+  Dark in View → Appearance. The preference is remembered across restarts.
 - **Security boundary** 🔒 — Sandboxed renderer, validated IPC and
   workspace-scoped session access. Pi project trust controls project
   resource loading.

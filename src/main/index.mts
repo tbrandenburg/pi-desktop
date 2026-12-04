@@ -1,4 +1,4 @@
-import { app, BrowserWindow, dialog, ipcMain, Menu, type IpcMainInvokeEvent } from "electron";
+import { app, BrowserWindow, dialog, ipcMain, Menu, nativeTheme, type IpcMainInvokeEvent } from "electron";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { z } from "zod";
@@ -6,7 +6,7 @@ import { seedBundledProfile } from "./bundled-profile.mjs";
 import { createWorkspaceHandlers } from "./workspace-client.mjs";
 import { configureUserData } from "./user-data.mjs";
 
-import { readPreferences, writePreferences } from "./preferences.mjs";
+import { readPreferences, writePreferences, type Preferences, type Theme } from "./preferences.mjs";
 import { canonicalDirectory, selectWorkspace } from "./workspace-selection.mjs";
 
 // Electron ESM must finish evaluating before the ready event is emitted.
@@ -14,7 +14,13 @@ export const startup = (async () => {
   configureUserData(app);
   await app.whenReady();
   const userData = app.getPath("userData");
-  const preferences = readPreferences(userData);
+  let preferences = readPreferences(userData);
+  nativeTheme.themeSource = preferences.theme ?? "system";
+  const save = (update: Preferences) => {
+    preferences = { ...preferences, ...update };
+    try { writePreferences(userData, preferences); }
+    catch (error) { console.warn("Could not save desktop preferences", error); }
+  };
   // Electron launch switches can precede the workspace positional argument.
   const arg = process.argv.slice(app.isPackaged ? 1 : 2).find(value => !value.startsWith("-"));
   const workspace = await selectWorkspace(arg, preferences.lastWorkspace, async () => {
@@ -22,16 +28,15 @@ export const startup = (async () => {
     return picked.canceled ? undefined : picked.filePaths[0];
   });
   if (!workspace) { app.quit(); return; }
-  await start(workspace);
+  await start(workspace, theme => save({ theme }));
   // Remember only a workspace that passed validation, trust and window loading.
-  try { writePreferences(userData, { ...preferences, lastWorkspace: workspace }); }
-  catch (error) { console.warn("Could not save desktop preferences", error); }
+  save({ lastWorkspace: workspace });
 })().catch((error: unknown) => {
   console.error("pi-desktop startup failed", error);
   app.exit(1);
 });
 
-async function start(workspace: string) {
+async function start(workspace: string, saveTheme: (theme: Theme) => void) {
   // Set the native profile before importing Pi or its adapter; SDK modules may
   // resolve profile paths at import time. Explicit profiles are never seeded.
   if (app.isPackaged && !process.env.PI_CODING_AGENT_DIR) {
@@ -63,6 +68,7 @@ async function start(workspace: string) {
   const entry = join(here, "../../dist-renderer/index.html");
   const win = new BrowserWindow({
     title: "pi-desktop", width: 1100, height: 760,
+    show: false, backgroundColor: nativeTheme.shouldUseDarkColors ? "#09090b" : "#ffffff",
     webPreferences: {
       preload: join(here, "../preload/index.cjs"),
       contextIsolation: true, sandbox: true, nodeIntegration: false,
@@ -148,7 +154,20 @@ async function start(workspace: string) {
       { role: "quit" },
     ]},
     { role: "editMenu" },
-    { label: "View", submenu: [{ role: "resetZoom" }, { role: "zoomIn" }, { role: "zoomOut" }, { role: "togglefullscreen" }] },
+    { label: "View", submenu: [
+      { role: "resetZoom" }, { role: "zoomIn" }, { role: "zoomOut" },
+      { type: "separator" },
+      { label: "Appearance", submenu: (["system", "light", "dark"] as const).map(theme => ({
+        label: theme[0]!.toUpperCase() + theme.slice(1),
+        type: "radio" as const,
+        checked: nativeTheme.themeSource === theme,
+        click: () => {
+          nativeTheme.themeSource = theme;
+          saveTheme(theme);
+        },
+      })) },
+      { type: "separator" }, { role: "togglefullscreen" },
+    ] },
   ]));
   app.on("window-all-closed", () => app.quit());
   let quitting = false;
@@ -163,5 +182,6 @@ async function start(workspace: string) {
   });
   win.webContents.on("preload-error", (_event, _path, error) => console.error("Preload failed", error));
   win.webContents.on("did-fail-load", (_event, code, description) => console.error("Renderer load failed", code, description));
+  win.once("ready-to-show", () => win.show());
   await win.loadFile(entry);
 }

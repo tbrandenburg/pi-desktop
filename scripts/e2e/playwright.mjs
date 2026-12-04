@@ -59,6 +59,29 @@ async function launch(workspace, restore = false) {
   assert.equal(await page.evaluate(() => window.pi.workspace()), workspace);
   assert.equal(await page.evaluate(() => typeof window.require + ":" + typeof window.process), "undefined:undefined");
 }
+async function expectAppearance(mode) {
+  const appearance = await app.evaluate(({ nativeTheme, Menu }) => {
+    const view = Menu.getApplicationMenu().items.find(item => item.label === "View");
+    const items = view.submenu.items.find(item => item.label === "Appearance").submenu.items;
+    return { source: nativeTheme.themeSource, dark: nativeTheme.shouldUseDarkColors,
+      checked: items.filter(item => item.checked).map(item => item.label.toLowerCase()) };
+  });
+  assert.equal(appearance.source, mode);
+  assert.deepEqual(appearance.checked, [mode]);
+  if (mode !== "system") assert.equal(appearance.dark, mode === "dark");
+  await page.waitForFunction(dark => document.documentElement.classList.contains("dark") === dark
+    && matchMedia("(prefers-color-scheme: dark)").matches === dark
+    && getComputedStyle(document.documentElement).colorScheme === (dark ? "dark" : "light"), appearance.dark);
+}
+async function chooseAppearance(label) {
+  // Invoke the real native MenuItem handler (not a renderer-only theme mock).
+  await app.evaluate(({ Menu, BrowserWindow }, label) => {
+    const view = Menu.getApplicationMenu().items.find(item => item.label === "View");
+    const item = view.submenu.items.find(item => item.label === "Appearance").submenu.items.find(item => item.label === label);
+    item.click(item, BrowserWindow.getFocusedWindow(), {});
+  }, label);
+  await expectAppearance(label.toLowerCase());
+}
 async function close() {
   if (app) {
     await app.close();
@@ -124,6 +147,13 @@ try {
     retry: { enabled: false }, defaultTools: live ? [] : ["proof_confirm"],
   }));
   await launch(dirs.workspace);
+  if (!live) {
+    await expectAppearance("system");
+    await chooseAppearance("Light");
+    await screenshot("appearance-light");
+    await chooseAppearance("Dark");
+    await screenshot("appearance-dark");
+  }
   if (!live) {
     // Characterize the new-thread catalog without asserting the current
     // limitation as desired behavior. This evidence can improve upstream.
@@ -205,6 +235,10 @@ try {
   assert.equal(snapshot.metadata.config.modelId, model);
   await close();
   await launch(dirs.workspace, true);
+  if (!live) {
+    await expectAppearance("dark");
+    await chooseAppearance("System");
+  }
   await reopen(thread.title);
   await assistant().filter({ hasText: live ? "KILO_E2E_OK" : "Verified markdown" }).waitFor({ timeout });
   await screenshot("06-reopened");
@@ -213,6 +247,7 @@ try {
   await screenshot("07-resumed-reply");
   await close();
   await launch(dirs.other);
+  if (!live) await expectAppearance("system");
   assert.deepEqual(await page.evaluate(() => window.pi.client.listThreads()), []);
   const denied = await page.evaluate(async id => {
     try { await window.pi.client.getThread(id); return false; }

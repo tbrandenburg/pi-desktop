@@ -12,9 +12,10 @@ const shell = vi.hoisted(() => {
     mainFrame: frame, send: vi.fn(), on: vi.fn(), setWindowOpenHandler: vi.fn(),
     session: { setPermissionRequestHandler: vi.fn(), setPermissionCheckHandler: vi.fn() },
   };
-  const win = { webContents: contents, loadFile: vi.fn(async (_path: string) => {}), isDestroyed: () => false };
+  const win = { webContents: contents, once: vi.fn(), show: vi.fn(), loadFile: vi.fn(async (_path: string) => {}), isDestroyed: () => false };
   return {
     handlers, frame, contents, win,
+    nativeTheme: { themeSource: "system", get shouldUseDarkColors() { return this.themeSource === "dark"; } },
     BrowserWindow: vi.fn(function (_options: unknown) { return win; }),
     app: { isPackaged: true, getName: () => "pi-desktop", commandLine: { hasSwitch: () => false }, getPath: vi.fn(), setPath: vi.fn(), whenReady: async () => {}, on: vi.fn(), getVersion: () => "0.0.0-test", quit: vi.fn(), exit: vi.fn(), relaunch: vi.fn() },
     dialog: { showOpenDialog: vi.fn(), showMessageBox: vi.fn() },
@@ -24,7 +25,7 @@ const shell = vi.hoisted(() => {
 vi.mock("electron", () => ({
   app: shell.app, BrowserWindow: shell.BrowserWindow, dialog: shell.dialog,
   ipcMain: { handle: (name: string, handler: (...args: unknown[]) => unknown) => shell.handlers.set(name, handler) },
-  Menu: shell.menu,
+  Menu: shell.menu, nativeTheme: shell.nativeTheme,
 }));
 
 let root: string;
@@ -53,14 +54,18 @@ beforeAll(async () => {
   // Seed a different remembered workspace; the explicit CLI selection wins.
   const userData = join(root, ".pi-desktop");
   await mkdir(userData);
-  await writeFile(join(userData, "preferences.json"), JSON.stringify({ lastWorkspace: other }));
+  await writeFile(join(userData, "preferences.json"), JSON.stringify({ lastWorkspace: other, theme: "dark" }));
   shell.app.getPath.mockImplementation((name: string) => name === "userData" ? userData : root);
   const { startup } = await import("./index.mjs");
   await startup;
   expect(shell.app.exit).not.toHaveBeenCalled();
   expect(shell.app.setPath).toHaveBeenCalledWith("userData", join(root, ".pi-desktop"));
   expect(shell.win.loadFile).toHaveBeenCalledWith(entry);
-  expect(JSON.parse(await readFile(join(userData, "preferences.json"), "utf8"))).toEqual({ lastWorkspace: workspace });
+  expect(JSON.parse(await readFile(join(userData, "preferences.json"), "utf8"))).toEqual({ lastWorkspace: workspace, theme: "dark" });
+  expect(shell.nativeTheme.themeSource).toBe("dark");
+  const show = shell.win.once.mock.calls.find(([name]) => name === "ready-to-show")![1];
+  show();
+  expect(shell.win.show).toHaveBeenCalledOnce();
   shell.frame.url = pathToFileURL(entry).href;
   // Vitest clears spies between tests; capture the actual startup registrations.
   expect(shell.dialog.showOpenDialog).not.toHaveBeenCalled();
@@ -81,6 +86,7 @@ afterAll(async () => {
 
 it("opens only the selected directory with sandboxed web preferences and denies navigation/permissions", () => {
   expect(windowOptions).toEqual(expect.objectContaining({
+    show: false, backgroundColor: "#09090b",
     webPreferences: expect.objectContaining({ sandbox: true, nodeIntegration: false, contextIsolation: true }),
   }));
   expect(call("workspace")).toBe(workspace);
@@ -126,4 +132,20 @@ it("relaunches only after native workspace selection and explicit confirmation",
   await open();
   expect(shell.app.relaunch).toHaveBeenCalledWith({ args: [other] });
   expect(shell.app.quit).toHaveBeenCalledOnce();
+});
+
+it("initializes the appearance menu from preferences and persists each selection without losing the workspace", async () => {
+  type Item = { label?: string; type?: string; checked?: boolean; click?: () => void; submenu?: Item[] };
+  const view = (menuTemplate as Item[]).find(item => item.label === "View")!;
+  const items = view.submenu!.find(item => item.label === "Appearance")!.submenu!;
+  expect(items.map(({ label, type, checked }) => ({ label, type, checked }))).toEqual([
+    { label: "System", type: "radio", checked: false },
+    { label: "Light", type: "radio", checked: false },
+    { label: "Dark", type: "radio", checked: true },
+  ]);
+  for (const [label, mode] of [["Light", "light"], ["Dark", "dark"], ["System", "system"]]) {
+    items.find(item => item.label === label)!.click!();
+    expect(shell.nativeTheme.themeSource).toBe(mode);
+    expect(JSON.parse(await readFile(join(root, ".pi-desktop", "preferences.json"), "utf8"))).toEqual({ lastWorkspace: workspace, theme: mode });
+  }
 });
