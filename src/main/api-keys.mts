@@ -31,7 +31,7 @@ async function headerKeyVariable(modelsPath: string, providerId: string): Promis
 // Pi interprets dollar references and leading exclamation marks in stored keys.
 // Treat user-entered keys as literal secrets, never credential commands.
 function literalKey(value: string): string {
-  const escaped = value.replaceAll("$", "$$");
+  const escaped = value.replaceAll("$", () => "$");
   return escaped.startsWith("!") ? "$" + escaped : escaped;
 }
 
