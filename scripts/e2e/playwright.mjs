@@ -36,11 +36,11 @@ const noErrors = async () => {
   assert.deepEqual(pageErrors, [], "Renderer page errors");
   assert.equal(await page.locator('[role="alert"], .aui-message-error-root').count(), 0, "Visible UI errors");
 };
-async function launch(workspace) {
+async function launch(workspace, restore = false) {
   pageErrors = [];
   app = await electron.launch({
     executablePath: resolve("release/linux-unpacked/pi-desktop"),
-    args: [workspace, "--user-data-dir=" + dirs["user-data"], "--disable-gpu"],
+    args: [...(restore ? [] : [workspace]), "--user-data-dir=" + dirs["user-data"], "--disable-gpu"],
     chromiumSandbox: false, env, timeout: 45000,
   });
   try {
@@ -204,7 +204,7 @@ try {
   assert.equal(snapshot.metadata.config.provider, provider);
   assert.equal(snapshot.metadata.config.modelId, model);
   await close();
-  await launch(dirs.workspace);
+  await launch(dirs.workspace, true);
   await reopen(thread.title);
   await assistant().filter({ hasText: live ? "KILO_E2E_OK" : "Verified markdown" }).waitFor({ timeout });
   await screenshot("06-reopened");

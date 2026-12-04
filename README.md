@@ -85,8 +85,8 @@ as Windows, Linux and macOS binaries — without forking or patching pi-desktop.
   scoped to a selected workspace and reopened after restart.
 - **Your Pi setup** 🧩 — Native configuration, skills, prompts and
   user-installed extensions. No desktop-specific provider plugins.
-- **Native workspace selection** 📂 — Choose a folder when starting the app
-  or switch using File → Open Workspace.
+- **Native workspace selection** 📂 — Choose a folder on first launch, then
+  automatically reopen the last workspace. Switch using File → Open Workspace.
 - **Security boundary** 🔒 — Sandboxed renderer, validated IPC and
   workspace-scoped session access. Pi project trust controls project
   resource loading.
@@ -137,7 +137,7 @@ or browser bridge.
 
 ## Configuration
 
-The official packaged app keeps desktop application data in `.pi-desktop` under Electron’s OS application data directory (`%APPDATA%` on Windows, `~/Library/Application Support` on macOS, `$XDG_CONFIG_HOME` or `~/.config` on Linux). On upgrade, with all old app instances closed, the previous `Pi Desktop` directory is renamed if the new location does not exist. See [distribution and upgrade notes](docs/distributions.md). Native Pi data remains independent.
+The official packaged app keeps desktop application data in `.pi-desktop` under Electron’s OS application data directory (`%APPDATA%` on Windows, `~/Library/Application Support` on macOS, `$XDG_CONFIG_HOME` or `~/.config` on Linux). On upgrade, with all old app instances closed, the previous `Pi Desktop` directory is renamed if the new location does not exist. See [distribution and upgrade notes](docs/distributions.md). Native Pi data remains independent. Desktop preferences are stored in `preferences.json` in the active Electron userData directory. A valid CLI workspace overrides the remembered folder; an unavailable folder falls back to native selection. Remembering a folder does not grant project trust.
 
 **Configure Pi, not pi-desktop.** The app uses the normal
 [Pi agent configuration](https://pi.dev), including:

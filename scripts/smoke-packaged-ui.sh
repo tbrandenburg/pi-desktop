@@ -105,7 +105,8 @@ for (const [dir, provider] of [[join(agent, "extensions"), "global-trust-proof"]
   writeFileSync(join(dir, "trust-proof.ts"), "export default function(pi) { pi.registerProvider(" + JSON.stringify(provider) + "," + JSON.stringify(config) + "); }\n");
 }
 JS
-setsid "$APP" "$PROFILE/workspace" --no-sandbox --disable-gpu \
+# No workspace argument: reopen via persisted desktop preferences.
+setsid "$APP" --no-sandbox --disable-gpu \
   --remote-debugging-address=127.0.0.1 --remote-debugging-port="$PORT" \
   --user-data-dir="$PROFILE/user-data" >> "$OUT/electron.log" 2>&1 < /dev/null &
 PID=$!

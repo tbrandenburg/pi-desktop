@@ -1,30 +1,31 @@
 import { app, BrowserWindow, dialog, ipcMain, Menu, type IpcMainInvokeEvent } from "electron";
-import { realpath, stat } from "node:fs/promises";
-import { dirname, join, resolve } from "node:path";
+import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { z } from "zod";
 import { seedBundledProfile } from "./bundled-profile.mjs";
 import { createWorkspaceHandlers } from "./workspace-client.mjs";
 import { configureUserData } from "./user-data.mjs";
 
-async function selectWorkspace() {
-  // Electron launch switches can precede the workspace positional argument.
-  const arg = process.argv.slice(app.isPackaged ? 1 : 2).find(value => !value.startsWith("-"));
-  if (arg) {
-    const path = await realpath(resolve(arg)).catch(() => undefined);
-    if (path && (await stat(path)).isDirectory()) return path;
-  }
-  const picked = await dialog.showOpenDialog({ properties: ["openDirectory"] });
-  return picked.canceled ? undefined : await realpath(picked.filePaths[0]!);
-}
+import { readPreferences, writePreferences } from "./preferences.mjs";
+import { canonicalDirectory, selectWorkspace } from "./workspace-selection.mjs";
 
 // Electron ESM must finish evaluating before the ready event is emitted.
 export const startup = (async () => {
   configureUserData(app);
   await app.whenReady();
-  const workspace = await selectWorkspace();
+  const userData = app.getPath("userData");
+  const preferences = readPreferences(userData);
+  // Electron launch switches can precede the workspace positional argument.
+  const arg = process.argv.slice(app.isPackaged ? 1 : 2).find(value => !value.startsWith("-"));
+  const workspace = await selectWorkspace(arg, preferences.lastWorkspace, async () => {
+    const picked = await dialog.showOpenDialog({ properties: ["openDirectory"] });
+    return picked.canceled ? undefined : picked.filePaths[0];
+  });
   if (!workspace) { app.quit(); return; }
   await start(workspace);
+  // Remember only a workspace that passed validation, trust and window loading.
+  try { writePreferences(userData, { ...preferences, lastWorkspace: workspace }); }
+  catch (error) { console.warn("Could not save desktop preferences", error); }
 })().catch((error: unknown) => {
   console.error("pi-desktop startup failed", error);
   app.exit(1);
@@ -134,8 +135,8 @@ async function start(workspace: string) {
       { label: "Open Workspace…", accelerator: "CmdOrCtrl+O", click: async () => {
         const picked = await dialog.showOpenDialog(win, { properties: ["openDirectory"] });
         if (picked.canceled) return;
-        const next = await realpath(picked.filePaths[0]!);
-        if (next === workspace) return;
+        const next = await canonicalDirectory(picked.filePaths[0]);
+        if (!next || next === workspace) return;
         const confirm = await dialog.showMessageBox(win, {
           type: "question", buttons: ["Switch workspace", "Cancel"], defaultId: 1, cancelId: 1,
           message: "Switch workspace? Active runs in this window will stop.",
