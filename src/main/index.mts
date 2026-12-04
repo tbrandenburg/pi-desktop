@@ -43,7 +43,8 @@ async function start(workspace: string, saveTheme: (theme: Theme) => void) {
     const bundled = seedBundledProfile(process.resourcesPath, app.getPath("userData"));
     if (bundled) process.env.PI_CODING_AGENT_DIR = bundled;
   }
-  const { getAgentDir, SettingsManager } = await import("@earendil-works/pi-coding-agent");
+  const { getAgentDir, SettingsManager, DefaultResourceLoader, createCodemodeExtension,
+    createToolSearchExtension, createMcpExtension } = await import("@earendil-works/pi-coding-agent");
   const { createPiNodeClient, getPiThreadSupervisor } = await import("@assistant-ui/react-pi/node");
   const { resolveWorkspaceTrust } = await import("./project-trust.mjs");
   const agentDir = getAgentDir();
@@ -58,11 +59,23 @@ async function start(workspace: string, saveTheme: (theme: Theme) => void) {
   });
   const pi = createPiNodeClient({
     workspacePath: workspace, agentDir,
-    configureSession: ({ cwd }) => ({
-      settingsManager: SettingsManager.create(cwd, agentDir, {
+    configureSession: async ({ cwd }) => {
+      const settingsManager = SettingsManager.create(cwd, agentDir, {
         projectTrusted: cwd === workspace && projectTrusted,
-      }),
-    }),
+      });
+      // SDK sessions do not load the CLI's built-ins. Register them using
+      // Pi's native names so settings and replacement extensions still apply.
+      const resourceLoader = new DefaultResourceLoader({
+        cwd, agentDir, settingsManager,
+        extensionFactories: [
+          { name: "codemode", factory: createCodemodeExtension(), builtin: true, replaceable: true },
+          { name: "tool-search", factory: createToolSearchExtension(), builtin: true, replaceable: true },
+          { name: "mcp", factory: createMcpExtension(), builtin: true, replaceable: true },
+        ],
+      });
+      await resourceLoader.reload();
+      return { settingsManager, resourceLoader };
+    },
   });
   const here = dirname(fileURLToPath(import.meta.url));
   const entry = join(here, "../../dist-renderer/index.html");
