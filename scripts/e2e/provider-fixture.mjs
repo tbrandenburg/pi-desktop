@@ -47,6 +47,17 @@ export async function startFixture() {
         assert(extension, "Extension-only prompt must use the extension model");
         chunk({ content: content.includes("E2E_EXTENSION_PROVIDER_FIRST") ? "Extension-only first reply verified." : "Extension-only model switch verified." });
         finish();
+      } else if (last.role === "tool" && content.includes("mcp-fixture-")) {
+        const match = content.match(/mcp-fixture-(echo|direct|deferred)-ok/);
+        assert(match, "MCP server must return its actual fixture result");
+        chunk({ content: "MCP " + match[1] + " verified." });
+        finish();
+      } else if (last.role === "tool" && body.messages.at(-2)?.tool_calls?.some(t => t.function?.name === "tool_search")) {
+        assert.match(content, /mcp__proof__deferred/, "Native tool_search must discover the deferred MCP tool");
+        assert(body.tools.some(t => t.function?.name === "mcp__proof__deferred"), "Deferred MCP tool must now be declared");
+        chunk({ tool_calls: [{ index: 0, id: "mcp-" + requests.length, type: "function",
+          function: { name: "mcp__proof__deferred", arguments: "{}" } }] });
+        finish("tool_calls");
       } else if (last.role === "tool") {
         assert.match(content, /fixture-(allowed|denied)/);
         chunk({ content: content.includes("fixture-denied") ? "Denial recorded." : "Approval recorded." });
@@ -60,6 +71,19 @@ export async function startFixture() {
         assert(body.tools.some(t => t.function?.name === "proof_confirm"), "Fixture extension must be loaded by Pi");
         chunk({ tool_calls: [{ index: 0, id: "proof-" + requests.length, type: "function",
           function: { name: "proof_confirm", arguments: "{}" } }] });
+        finish("tool_calls");
+      } else if (content.includes("E2E_MCP_")) {
+        const names = body.tools.map(t => t.function?.name);
+        const codemode = content.includes("E2E_MCP_CODEMODE");
+        const deferred = content.includes("E2E_MCP_DEFERRED");
+        const name = codemode ? "codemode" : deferred ? "tool_search" : "mcp__proof__direct";
+        assert(names.includes(name), "Native MCP entry point must be declared: " + name);
+        assert(!names.includes("mcp__proof__echo"), "Default codemode exposure must not declare the raw tool");
+        const args = codemode ? {
+          code: 'const matches = await searchTools("echo fixture", {namespace: "mcp__proof"}); if (!matches.some(t => t.name === "mcp__proof__echo")) throw Error("Missing MCP tool"); console.log(JSON.stringify(await tools.mcp__proof__echo({})));',
+        } : deferred ? { query: "deferred fixture", limit: 1 } : {};
+        chunk({ tool_calls: [{ index: 0, id: "mcp-" + requests.length, type: "function",
+          function: { name, arguments: JSON.stringify(args) } }] });
         finish("tool_calls");
       } else if (content.includes("E2E_CANCEL")) {
         chunk({ content: "Cancellation fixture partial" });

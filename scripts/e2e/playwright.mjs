@@ -130,6 +130,13 @@ try {
     fixture = await startFixture();
     await mkdir(join(dirs.agent, "extensions"));
     await copyFile(fileURLToPath(new URL("./proof-confirm.ts", import.meta.url)), join(dirs.agent, "extensions", "proof-confirm.ts"));
+    await writeFile(join(dirs.agent, "mcp.json"), JSON.stringify({ mcpServers: {
+      proof: {
+        command: process.execPath,
+        args: [fileURLToPath(new URL("./mcp-fixture.mjs", import.meta.url))],
+        toolExposure: { direct: "direct", deferred: "deferred" },
+      },
+    } }));
   }
   const baseUrl = live ? "https://ai-gateway.kilo.ai/api/v1" : fixture.url;
   if (!live) {
@@ -226,6 +233,10 @@ try {
       assert.equal(fixture.requests.length, before + 1, "Tool result must trigger a new provider request");
       await screenshot("04-" + button.toLowerCase() + "-result");
     }
+    await send("E2E_MCP_DIRECT");
+    await answer("MCP direct verified.");
+    await send("E2E_MCP_DEFERRED");
+    await answer("MCP deferred verified.");
     await send("E2E_CANCEL");
     await assistant().filter({ hasText: "Cancellation fixture partial" }).waitFor({ timeout });
     await stop().click();
@@ -256,6 +267,11 @@ try {
   await send(live ? "Reply with exactly KILO_RESUME_OK. Do not use tools." : "E2E_RESUME");
   await answer(live ? "KILO_RESUME_OK" : "Resumed fixture verified.");
   await screenshot("07-resumed-reply");
+  if (!live) {
+    // Default codemode exposure must work in the real reopened desktop session.
+    await send("E2E_MCP_CODEMODE");
+    await answer("MCP echo verified.");
+  }
   await close();
   await launch(dirs.other);
   if (!live) await expectAppearance("system");
