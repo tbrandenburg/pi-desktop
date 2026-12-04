@@ -3,8 +3,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { z } from "zod";
 import { seedBundledProfile } from "./bundled-profile.mjs";
-import { createWorkspaceHandlers } from "./workspace-client.mjs";
-import { guardUnsupportedCommands } from "./unsupported-commands.mjs";
+import { createWorkspaceHandlers, guardUnsupportedCommands } from "./workspace-client.mjs";
 import { configureUserData } from "./user-data.mjs";
 
 import { readPreferences, writePreferences, type Preferences, type Theme } from "./preferences.mjs";
