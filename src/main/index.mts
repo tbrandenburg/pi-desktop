@@ -81,7 +81,7 @@ async function start(workspace: string, saveTheme: (theme: Theme) => void) {
   const here = dirname(fileURLToPath(import.meta.url));
   const entry = join(here, "../../dist-renderer/index.html");
   const win = new BrowserWindow({
-    title: "pi-desktop", width: 1100, height: 760,
+    title: app.getName(), width: 1100, height: 760,
     show: false, backgroundColor: nativeTheme.shouldUseDarkColors ? "#09090b" : "#ffffff",
     webPreferences: {
       preload: join(here, "../preload/index.cjs"),
@@ -169,6 +169,7 @@ async function start(workspace: string, saveTheme: (theme: Theme) => void) {
   win.webContents.on("destroyed", clearSubscriptions);
 
   ipcMain.handle("pi:version", (event) => { assertSender(event); return app.getVersion(); });
+  ipcMain.handle("pi:appName", (event) => { assertSender(event); return app.getName(); });
 
   // One workspace per process. Native selection, never an arbitrary renderer path.
   Menu.setApplicationMenu(Menu.buildFromTemplate([

@@ -58,6 +58,10 @@ async function launch(workspace, restore = false) {
   }
   page.on("pageerror", e => pageErrors.push(e.message));
   await composer().waitFor({ state: "visible", timeout: 30000 });
+  await page.locator(".pi-desktop-title").filter({ hasText: /^pi-desktop$/ }).waitFor();
+  assert.equal(await page.title(), "pi-desktop");
+  assert.equal(await page.locator(".pi-desktop-logo").count(), 0);
+  assert.equal(await page.locator(".pi-desktop-sidebar").evaluate(el => getComputedStyle(el).width), "256px");
   assert.equal(await page.evaluate(() => window.pi.workspace()), workspace);
   assert.equal(await page.evaluate(() => typeof window.require + ":" + typeof window.process), "undefined:undefined");
 }

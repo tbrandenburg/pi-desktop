@@ -15,6 +15,45 @@ Existing files are never replaced, including after an upgrade. Adding new files 
 
 See [pi-desktop-distribution-template](https://github.com/tbrandenburg/pi-desktop-distribution-template) for a downstream build example.
 
+## Build-time branding
+
+Use electron-builder's `productName` and `extraMetadata.productName` consistently.
+The window title and visible header use Electron's application name; no additional
+name setting is necessary. Platform application icons remain packaging assets.
+
+Before `npm run build` in the disposable upstream checkout, optionally stage:
+
+- `src/renderer/branding/logo.png` — a local PNG displayed next to the application name (omitted when absent).
+- `src/renderer/branding/styles.css` — trusted distribution CSS loaded after the standard styles. The official file is empty.
+
+For example:
+
+```css
+:root {
+  --primary: #005691;
+  --primary-foreground: #ffffff;
+  --desktop-sidebar-width: 280px;
+  --radius: 0.375rem;
+}
+.dark {
+  --primary: #56b5eb;
+  --primary-foreground: #101010;
+}
+.pi-desktop-header { border-bottom-width: 2px; }
+```
+
+The desktop-owned styling hooks are `.pi-desktop-root`, `.pi-desktop-header`,
+`.pi-desktop-title`, `.pi-desktop-logo`, `.pi-desktop-sidebar` and
+`.pi-desktop-main`. Sidebar width defaults to 16rem. Upstream theme variables
+(such as `--primary`, `--radius`, `--font-inter`) are available, but internal
+assistant-ui selectors are not a desktop compatibility contract.
+
+Keep branding assets local and build-time only. Review CSS and assets as trusted
+distribution source, preserve visible controls, and check light and dark modes.
+There is no runtime stylesheet loader, custom React plugin API, new resource
+schema, or change to the renderer's CSP. The official build retains its existing
+appearance.
+
 ## Desktop data directory and upgrades
 
 Official packaged builds (`app.getName() === 'pi-desktop'`) use `.pi-desktop` under Electron's `appData` directory. Custom application names, development launches and explicit `--user-data-dir` overrides retain their existing Electron path resolution. Do not reuse the official application name for a customized distribution.
