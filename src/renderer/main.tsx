@@ -23,7 +23,7 @@ declare global {
 }
 const client = window.pi.client;
 const threadComponents = { ComposerExtra: ModelPicker };
-const AuthUi = createContext({ revision: 0, report: (_error: unknown) => false });
+const AuthUi = createContext<{ revision: number; report: (error: unknown) => boolean }>({ revision: 0, report: () => false });
 
 function App() {
   const [authRevision, setAuthRevision] = useState(0);
