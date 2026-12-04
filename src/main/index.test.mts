@@ -124,7 +124,7 @@ it("relaunches only after native workspace selection and explicit confirmation",
   shell.dialog.showOpenDialog.mockResolvedValueOnce({ canceled: true, filePaths: [] });
   await open();
   expect(shell.dialog.showOpenDialog).toHaveBeenLastCalledWith(shell.win, {
-    title: "pi-desktop — Select workspace",
+    title: "Select Workspace",
     buttonLabel: "Select Workspace",
     message: "Select a folder to use as your workspace.",
     properties: ["openDirectory"],

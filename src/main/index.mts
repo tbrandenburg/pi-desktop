@@ -10,7 +10,7 @@ import { readPreferences, writePreferences, type Preferences, type Theme } from 
 import { canonicalDirectory, selectWorkspace } from "./workspace-selection.mjs";
 
 const workspaceDialogOptions: OpenDialogOptions = {
-  title: "pi-desktop — Select workspace",
+  title: "Select Workspace",
   buttonLabel: "Select Workspace",
   message: "Select a folder to use as your workspace.",
   properties: ["openDirectory"],
