@@ -46,3 +46,15 @@ it("ignores an unknown appearance without discarding the remembered workspace", 
   expect(readPreferences(root).lastWorkspace).toBe(root);
   expect(readPreferences(root).theme).toBeUndefined();
 });
+
+it("persists explicit security acknowledgment and reset without losing other preferences", () => {
+  writePreferences(root, { lastWorkspace: root, theme: "dark", dismissSecurityNotice: true });
+  expect(readPreferences(root)).toEqual({ lastWorkspace: root, theme: "dark", dismissSecurityNotice: true });
+  writePreferences(root, { ...readPreferences(root), dismissSecurityNotice: false });
+  expect(readPreferences(root)).toEqual({ lastWorkspace: root, theme: "dark", dismissSecurityNotice: false });
+});
+
+it("does not accept a malformed acknowledgment", () => {
+  writeFileSync(join(root, "preferences.json"), JSON.stringify({ lastWorkspace: root, dismissSecurityNotice: "true" }));
+  expect(readPreferences(root)).toEqual({ lastWorkspace: root });
+});

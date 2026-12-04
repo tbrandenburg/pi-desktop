@@ -1,6 +1,6 @@
 // Real packaged custom distribution, separate from the default app's acceptance.
 import assert from "node:assert/strict";
-import { mkdir, mkdtemp, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { _electron as electron } from "playwright";
@@ -13,6 +13,7 @@ Object.assign(env, { HOME: dirs.home, USERPROFILE: dirs.home, XDG_CONFIG_HOME: d
 let app;
 try {
   await Promise.all(Object.values(dirs).map(path => mkdir(path, { recursive: true })));
+  await writeFile(join(dirs["user-data"], "preferences.json"), JSON.stringify({ dismissSecurityNotice: true }));
   app = await electron.launch({
     executablePath: resolve("release-branding/linux-unpacked/pi-desktop"),
     args: [dirs.workspace, "--user-data-dir=" + dirs["user-data"], "--disable-gpu"],
