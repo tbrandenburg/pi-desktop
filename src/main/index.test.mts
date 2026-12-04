@@ -49,8 +49,10 @@ beforeAll(async () => {
   process.argv = ["pi-desktop", "--inspect=0", workspace];
   vi.stubEnv("PI_CODING_AGENT_DIR", agentDir);
   vi.stubEnv("PI_OFFLINE", "1");
-  await import("./index.mjs");
-  await vi.waitFor(() => expect(shell.win.loadFile).toHaveBeenCalledWith(entry), { interval: 10 });
+  const { startup } = await import("./index.mjs");
+  await startup;
+  expect(shell.app.exit).not.toHaveBeenCalled();
+  expect(shell.win.loadFile).toHaveBeenCalledWith(entry);
   shell.frame.url = pathToFileURL(entry).href;
   // Vitest clears spies between tests; capture the actual startup registrations.
   expect(shell.dialog.showOpenDialog).not.toHaveBeenCalled();

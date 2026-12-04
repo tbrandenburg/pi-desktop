@@ -18,7 +18,7 @@ async function selectWorkspace() {
 }
 
 // Electron ESM must finish evaluating before the ready event is emitted.
-void app.whenReady().then(async () => {
+export const startup = app.whenReady().then(async () => {
   const workspace = await selectWorkspace();
   if (!workspace) { app.quit(); return; }
   await start(workspace);
