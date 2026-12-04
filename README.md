@@ -119,7 +119,7 @@ This README describes the current development branch; individual release notes
 list the features available in each published version.
 
 Choose a workspace, open the model picker, select a configured model and
-start chatting. If your provider requires an API key, use **File → Manage API keys…** to enter, replace or remove a local key. Existing Pi CLI credentials and providers without personal keys require no extra setup. A fresh setup needs an available
+start chatting. If your provider requires an API key, use **File → Manage API keys…** to enter, replace or remove a local key. Existing Pi CLI credentials and providers without personal keys require no extra setup. If Pi rejects a model selection or message because credentials are missing, the error notice also opens the same settings dialog. A fresh setup needs an available
 provider; no paid or free account is provisioned automatically.
 
 **Want to build or hack on it?**

@@ -238,6 +238,35 @@ try {
     assert.equal(await page.getByRole("button", { name: "Manage API keys" }).count(), 0);
   }
   await selectModel();
+  if (!live) {
+    // Remove the selected provider's real stored credential and exercise Pi's
+    // own missing-key preflight. The recovery action must not send a request.
+    await openApiKeySettings();
+    const settings = page.getByRole("dialog", { name: "Manage API keys" });
+    await settings.getByLabel("Provider", { exact: true }).selectOption(provider);
+    await settings.getByRole("button", { name: "Remove key" }).click();
+    await settings.getByText("Stored key removed.").waitFor();
+    await settings.getByRole("button", { name: "Close", exact: true }).click();
+    const before = fixture.requests.length;
+    await composer().fill("E2E_MISSING_KEY");
+    await page.getByRole("button", { name: "Send message", exact: true }).click();
+    const notice = page.getByRole("alert").filter({ hasText: "Configure an API key to use this model." });
+    await notice.waitFor({ timeout });
+    await stop().waitFor({ state: "hidden", timeout });
+    assert.equal(fixture.requests.length, before, "Missing credentials must be rejected before inference");
+    await screenshot("00c-auth-required");
+    await notice.getByRole("button", { name: "Configure API key", exact: true }).click();
+    const recovery = page.getByRole("dialog", { name: "Manage API keys" });
+    await recovery.getByText("Not configured", { exact: true }).waitFor();
+    assert.equal(await recovery.getByLabel("Provider", { exact: true }).inputValue(), provider);
+    await recovery.getByLabel("API key", { exact: true }).fill("fixture-key");
+    await recovery.getByRole("button", { name: "Save API key" }).click();
+    await recovery.getByText("API key saved.").waitFor();
+    await recovery.getByRole("button", { name: "Close", exact: true }).click();
+    await notice.waitFor({ state: "hidden" });
+    assert.equal(await page.getByRole("button", { name: "Configure API key", exact: true }).count(), 0);
+    await selectModel();
+  }
   await screenshot("01-model-selected");
   const first = live ? "Reply with exactly KILO_E2E_OK. Do not use tools." : "E2E_STREAM";
   await send(first);
