@@ -30,12 +30,6 @@
 ---
 
 > [!NOTE]
-> 🧪 **Young project, moving fast.** pi-desktop is under active, early-stage
-> development — expect rough edges and breaking changes between releases
-> while things settle. We're optimistic about where this is headed (and
-> having a lot of geeky fun building it) — feedback and issues are very
-> welcome, just don't wire it into anything mission-critical yet.
->
 > 💬 **Feedback very welcome.** Drop rough edges, missing pieces, or "this
 > almost worked for me" moments in the
 > [feedback thread](https://github.com/tbrandenburg/pi-desktop/discussions/80) —
