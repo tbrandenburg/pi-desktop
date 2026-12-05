@@ -89,12 +89,6 @@ as Windows, Linux and macOS binaries — without forking or patching pi-desktop.
   resource loading.
 - **No dev tools required** 📦 — Prebuilt Linux, Windows and macOS downloads.
 
-### Planned
-
-- Improve compatibility with Pi's extension UI and model restoration.
-- Resolve conversation title refresh and persistent archiving upstream.
-- Expand cross-platform and real account authentication acceptance testing.
-
 ## Getting started
 
 ### Run with npx
