@@ -8,6 +8,7 @@
 
 [![CI](https://github.com/tbrandenburg/pi-desktop/actions/workflows/ci.yml/badge.svg)](https://github.com/tbrandenburg/pi-desktop/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/tbrandenburg/pi-desktop)](https://github.com/tbrandenburg/pi-desktop/releases/latest)
+[![npm](https://img.shields.io/npm/v/%40tbrandenburg%2Fpi-desktop)](https://www.npmjs.com/package/@tbrandenburg/pi-desktop)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![Node](https://img.shields.io/badge/node-%3E%3D22.19-brightgreen)](.nvmrc)
 [![Pi](https://img.shields.io/badge/Pi-1.7.0-blue)](https://github.com/earendil-works/pi)
@@ -102,6 +103,33 @@ as Windows, Linux and macOS binaries — without forking or patching pi-desktop.
 
 ## Getting started
 
+### Run with npx
+
+Already have Node.js (>=22.19.0)? Launch the official desktop app directly
+from your terminal, available on [npm](https://www.npmjs.com/package/@tbrandenburg/pi-desktop)
+since v0.13.7:
+
+```bash
+npx @tbrandenburg/pi-desktop
+# Open the current directory as your workspace
+npx @tbrandenburg/pi-desktop .
+```
+
+Or install globally and launch whenever you like:
+
+```bash
+npm install -g @tbrandenburg/pi-desktop
+pi-desktop
+```
+
+The launcher downloads and verifies the matching release binary on first run
+and reuses it from a local cache on subsequent runs. No source build or
+separate Electron installation is needed. It supports Linux (x64), Windows
+(x64), and macOS (Intel / Apple Silicon), subject to the same OS requirements
+as the standalone downloads. See [npm launcher details](npm/README.md).
+
+### Download a standalone app
+
 **Just want to run the app?** Download the latest available build from
 [Releases](https://github.com/tbrandenburg/pi-desktop/releases/latest).
 
@@ -117,10 +145,6 @@ unsigned; consult the release notes and your OS security policy.
 
 This README describes the current development branch; individual release notes
 list the features available in each published version.
-
-For releases published to npm, users with Node >=22.19 can run `npx @tbrandenburg/pi-desktop` or `npx @tbrandenburg/pi-desktop .` to
-download and launch the same packaged desktop app. See [npm launcher and
-supported platforms](npm/README.md).
 
 Choose a workspace, open the model picker, select a configured model and
 start chatting. If your provider requires an API key, use **File → Manage API keys…** to enter, replace or remove a local key. Existing Pi CLI credentials and providers without personal keys require no extra setup. If Pi rejects a model selection or message because credentials are missing, the error notice also opens the same settings dialog. A fresh setup needs an available
