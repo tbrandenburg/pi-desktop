@@ -15,10 +15,10 @@ const unsupported = new Set([
 // Pi consumes input before model invocation, but the adapter optimistically
 // starts a run. Return the notice at the IPC boundary as a local rejection.
 // Async-local state associates it with the originating send, including queues.
-const inputNotice = new AsyncLocalStorage<{ message?: string }>();
+const inputNotice = new AsyncLocalStorage<{ message?: string; menuCommand?: string }>();
 
-async function withCommandNotice<T>(operation: () => Promise<T>): Promise<T> {
-  const notice: { message?: string } = {};
+async function withCommandNotice<T>(operation: () => Promise<T>, menuCommand?: string): Promise<T> {
+  const notice: { message?: string; menuCommand?: string } = { menuCommand };
   const result = await inputNotice.run(notice, operation);
   if (notice.message) throw new Error(notice.message);
   return result;
@@ -28,6 +28,11 @@ export const guardUnsupportedCommands: ExtensionFactory = (pi) => {
   pi.on("input", (event) => {
     const notice = inputNotice.getStore();
     if (!notice || event.source === "extension") return;
+    // A native menu click must never fall back to a model prompt.
+    if (notice.menuCommand) {
+      notice.message = "Extension command is no longer available.";
+      return { action: "handled" };
+    }
     const command = /^\/([a-z][a-z-]*)(?:[ \t]+[^\r\n]*)?$/.exec(event.text.trimEnd())?.[1];
     if (!command || !unsupported.has(command)) return;
     // Pi dispatches extension commands before input hooks and expands prompt
@@ -119,7 +124,12 @@ export function createWorkspaceHandlers(pi: PiClient, workspace: string) {
     respondToHostUiRequest: (threadId, answer) => guard(threadId, () =>
       pi.respondToHostUiRequest(threadId, response.parse(answer))),
   };
-  return { handlers, owned, cancelAll: async () => {
+  const executeMenuCommand = async (threadId: string, command: string, available: () => boolean) => {
+    const { metadata } = await owned(threadId);
+    if (metadata.archived || metadata.status === "running" || !available()) return;
+    await withCommandNotice(() => pi.sendMessage(threadId, { content: "/" + command }), command);
+  };
+  return { handlers, owned, executeMenuCommand, cancelAll: async () => {
     const ids = new Set([...created, ...(await list(true)).map(t => t.id)]);
     await Promise.allSettled([...ids].map(threadId => pi.cancelRun(threadId)));
   } };

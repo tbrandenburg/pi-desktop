@@ -11,7 +11,7 @@ vi.mock("electron", () => ({
   ipcRenderer: { invoke: transport.invoke, on: transport.on, removeListener: transport.removeListener },
 }));
 import type { ApiKeyMenuBridge } from "../shared/api-keys.js" with { "resolution-mode": "import" };
-let bridge: ApiKeyMenuBridge & { client: PiClient; workspace(): Promise<string>; version(): Promise<string>; appName(): Promise<string> };
+let bridge: ApiKeyMenuBridge & { client: PiClient; setMenuThread(threadId: string | null): Promise<void>; workspace(): Promise<string>; version(): Promise<string>; appName(): Promise<string> };
 beforeAll(async () => {
   await import("./index.cjs");
   expect(transport.expose).toHaveBeenCalledTimes(1);
@@ -20,7 +20,7 @@ beforeAll(async () => {
 });
 
 it("exposes only the named bridge, never arbitrary IPC or Node access", async () => {
-  expect(Object.keys(bridge).sort()).toEqual(["appName", "client", "listProviderAuth", "onManageApiKeys", "removeApiKey", "saveApiKey", "version", "workspace"]);
+  expect(Object.keys(bridge).sort()).toEqual(["appName", "client", "listProviderAuth", "onManageApiKeys", "removeApiKey", "saveApiKey", "setMenuThread", "version", "workspace"]);
   expect(Object.keys(bridge.client).sort()).toEqual([
     "archiveThread", "cancelRun", "clearQueue", "createThread", "deleteThread", "getAvailableModels",
     "getThread", "listThreads", "renameThread", "respondToHostUiRequest", "sendMessage",
@@ -90,4 +90,10 @@ it("subscribes to the native settings action without exposing IPC event data", (
   expect(listener).toHaveBeenCalledWith();
   unsubscribe();
   expect(transport.removeListener).toHaveBeenCalledWith("pi:manageApiKeys", receive);
+});
+
+it("reports only the selected menu thread through named IPC", async () => {
+  await bridge.setMenuThread("thread");
+  await bridge.setMenuThread(null);
+  expect(transport.invoke.mock.calls.slice(-2)).toEqual([["pi:setMenuThread", "thread"], ["pi:setMenuThread", null]]);
 });

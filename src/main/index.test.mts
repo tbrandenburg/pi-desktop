@@ -48,6 +48,16 @@ beforeAll(async () => {
   other = join(root, "other");
   const agentDir = join(root, "agent");
   await Promise.all([workspace, other, agentDir].map(p => mkdir(p, { recursive: true })));
+  await mkdir(join(agentDir, "extensions"));
+  await writeFile(join(agentDir, "extensions", "menu-fixture.ts"), `export default function(pi) {
+    pi.registerCommand("menu-fixture", { handler: async () => pi.setSessionName("Menu fixture executed") });
+    pi.on("session_start", (_event, ctx) => {
+      pi.events.emit("pi-desktop:menu", { label: ctx.sessionManager.getSessionId(), command: "menu-fixture" });
+      pi.events.emit("pi-desktop:menu", { label: "Duplicate", command: "menu-fixture" });
+      pi.events.emit("pi-desktop:menu", { label: "Missing", command: "missing" });
+      pi.events.emit("pi-desktop:menu", { label: "", command: "menu-fixture" });
+    });
+  }`);
   originalArgv = process.argv;
   process.argv = ["pi-desktop", "--inspect=0", workspace];
   vi.stubEnv("PI_CODING_AGENT_DIR", agentDir);
@@ -206,4 +216,28 @@ it("opens native Pi documentation and resets the warning without changing other 
   const previous = JSON.parse(await readFile(prefs, "utf8"));
   help.find(item => item.label === "Reset security warning")!.click!();
   expect(JSON.parse(await readFile(prefs, "utf8"))).toEqual({ ...previous, dismissSecurityNotice: false });
+});
+
+it("contributes only registered commands to the selected real session", async () => {
+  type Item = { label?: string; enabled?: boolean; click?: () => void; submenu?: Item[] };
+  const menu = () => (shell.menu.buildFromTemplate.mock.calls.at(-1)?.[0] as Item[] | undefined)?.find(i => i.label === "Extensions");
+  const a = (await call("createThread") as { metadata: { id: string } }).metadata.id;
+  const b = (await call("createThread") as { metadata: { id: string } }).metadata.id;
+  expect(() => shell.handlers.get("pi:setMenuThread")!({ sender: {}, senderFrame: shell.frame }, a)).toThrow("Untrusted IPC sender");
+  expect(() => call("setMenuThread", { id: a })).toThrow();
+  call("setMenuThread", a);
+  expect(menu()?.submenu?.map(i => i.label)).toEqual([a]);
+  const stale = menu()!.submenu![0]!.click!;
+  call("setMenuThread", b);
+  expect(menu()?.submenu?.map(i => i.label)).toEqual([b]);
+  stale();
+  expect((await call("getThread", a) as { metadata: { title?: string } }).metadata.title).not.toBe("Menu fixture executed");
+  expect(menu()?.submenu?.[0]?.enabled).toBe(true);
+  await call("deleteThread", b);
+  expect(menu()).toBeUndefined();
+  call("setMenuThread", a);
+  expect(menu()?.submenu?.[0]?.label).toBe(a);
+  call("setMenuThread", null);
+  expect(menu()).toBeUndefined();
+  await call("deleteThread", a);
 });

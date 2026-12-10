@@ -20,7 +20,7 @@ import "./styles.css";
 import "./branding/styles.css";
 
 declare global {
-  interface Window { pi: ApiKeyMenuBridge & { client: PiClient; workspace(): Promise<string>; version(): Promise<string>; appName(): Promise<string> } }
+  interface Window { pi: ApiKeyMenuBridge & { client: PiClient; setMenuThread(threadId: string | null): Promise<void>; workspace(): Promise<string>; version(): Promise<string>; appName(): Promise<string> } }
 }
 const client = window.pi.client;
 // Optional build-time asset; absent in the official distribution.
@@ -83,6 +83,10 @@ function ModelPicker() {
   const session = usePiSession();
   const threadId = useAuiState(s => s.threadListItem.externalId ?? s.threadListItem.remoteId);
   const { setModel, setThinkingLevel, status } = usePiRuntimeExtras();
+  useEffect(() => {
+    void window.pi.setMenuThread(threadId ?? null).catch(console.error);
+    return () => { void window.pi.setMenuThread(null).catch(console.error); };
+  }, [threadId]);
   const [models, setModels] = useState<PiModelInfo[]>([]);
   const { revision: authRevision, report: reportAuthError } = useContext(AuthUi);
   const [error, setError] = useState("");
