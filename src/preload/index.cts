@@ -41,6 +41,7 @@ const client: PiClient = {
 };
 contextBridge.exposeInMainWorld("pi", {
   client,
+  setMenuThread: (threadId: string | null) => ipcRenderer.invoke("pi:setMenuThread", threadId),
   workspace: () => ipcRenderer.invoke("pi:workspace"),
   version: () => ipcRenderer.invoke("pi:version"),
   appName: () => ipcRenderer.invoke("pi:appName"),

@@ -144,6 +144,10 @@ try {
   if (!live) {
     fixture = await startFixture();
     await mkdir(join(dirs.agent, "extensions"));
+    await writeFile(join(dirs.agent, "extensions", "menu-fixture.ts"), `export default function(pi) {
+      pi.registerCommand("menu-fixture", { handler: async () => pi.setSessionName("Menu fixture executed") });
+      pi.on("session_start", () => pi.events.emit("pi-desktop:menu", { label: "Test action", command: "menu-fixture" }));
+    }`);
     await copyFile(fileURLToPath(new URL("./proof-confirm.ts", import.meta.url)), join(dirs.agent, "extensions", "proof-confirm.ts"));
     await mkdir(join(dirs.agent, "prompts"));
     await mkdir(join(dirs.agent, "skills", "proof-skill"), { recursive: true });
@@ -188,6 +192,7 @@ try {
   await launch(dirs.workspace);
   if (!live) {
     await expectAppearance("system");
+    assert.equal(await app.evaluate(({ Menu }) => Menu.getApplicationMenu().items.some(i => i.label === "Extensions")), false);
     await chooseAppearance("Light");
     await screenshot("appearance-light");
     await chooseAppearance("Dark");
@@ -386,6 +391,16 @@ try {
     // Default codemode exposure must work in the real reopened desktop session.
     await send("E2E_MCP_CODEMODE");
     await answer("MCP echo verified.");
+    const beforeMenu = fixture.requests.length;
+    await app.evaluate(({ Menu, BrowserWindow }) => {
+      const menu = Menu.getApplicationMenu().items.find(i => i.label === "Extensions");
+      const item = menu?.submenu.items.find(i => i.label === "Test action");
+      if (!item?.enabled) throw new Error("Missing enabled native extension menu item");
+      item.click(item, BrowserWindow.getFocusedWindow(), {});
+    });
+    await page.waitForFunction(async id => (await window.pi.client.getThread(id)).metadata.title === "Menu fixture executed", thread.id);
+    assert.equal(fixture.requests.length, beforeMenu, "Menu command must not invoke a model");
+    await screenshot("07a-extension-menu");
   }
   await close();
   await launch(dirs.other);

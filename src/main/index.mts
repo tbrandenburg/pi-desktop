@@ -4,6 +4,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { z } from "zod";
 import { seedBundledProfile } from "./bundled-profile.mjs";
 import { createWorkspaceHandlers, guardUnsupportedCommands } from "./workspace-client.mjs";
+import { createDesktopMenu } from "./desktop-menu.mjs";
 import { configureUserData } from "./user-data.mjs";
 
 import { readPreferences, writePreferences, type Preferences } from "./preferences.mjs";
@@ -70,6 +71,8 @@ async function start(workspace: string, save: (update: Preferences) => void) {
     });
     return response === 0;
   });
+  let refreshMenu = () => {};
+  const desktopMenu = createDesktopMenu(() => refreshMenu());
   const pi = createPiNodeClient({
     workspacePath: workspace, agentDir,
     configureSession: async ({ cwd }) => {
@@ -85,6 +88,7 @@ async function start(workspace: string, save: (update: Preferences) => void) {
           { name: "tool-search", factory: createToolSearchExtension(), builtin: true, replaceable: true },
           { name: "mcp", factory: createMcpExtension(), builtin: true, replaceable: true },
           guardUnsupportedCommands,
+          ...(cwd === workspace ? [desktopMenu.factory] : []),
         ],
       });
       await resourceLoader.reload();
@@ -113,7 +117,12 @@ async function start(workspace: string, save: (update: Preferences) => void) {
     }
   };
   const id = z.string().min(1);
-  const { handlers, owned, cancelAll } = createWorkspaceHandlers(pi, workspace);
+  const { handlers, owned, cancelAll, executeMenuCommand } = createWorkspaceHandlers(pi, workspace);
+  const deleteThread = handlers.deleteThread;
+  handlers.deleteThread = async threadId => {
+    await deleteThread(threadId);
+    desktopMenu.remove(threadId);
+  };
   // Explicit PiClient method allowlist, not a general-purpose invoke bridge.
   for (const [name, handler] of Object.entries(handlers)) {
     ipcMain.handle("pi:" + name, (event, ...args: unknown[]) => {
@@ -121,6 +130,10 @@ async function start(workspace: string, save: (update: Preferences) => void) {
       return (handler as (...args: unknown[]) => unknown)(...args);
     });
   }
+  ipcMain.handle("pi:setMenuThread", (event, raw) => {
+    assertSender(event);
+    desktopMenu.select(id.nullable().parse(raw));
+  });
   ipcMain.handle("pi:workspace", (event) => { assertSender(event); return workspace; });
   // Load Pi-backed credential management only after the active profile is set.
   const { createApiKeyBridge } = await import("./api-keys.mjs");
@@ -151,6 +164,7 @@ async function start(workspace: string, save: (update: Preferences) => void) {
     subscriptions.delete(key);
   };
   const clearSubscriptions = () => {
+    desktopMenu.select(null);
     for (const key of subscriptions.keys()) unsubscribe(key);
   };
   ipcMain.handle("pi:subscribe", async (event, rawKey, threadId, options) => {
@@ -185,7 +199,7 @@ async function start(workspace: string, save: (update: Preferences) => void) {
   ipcMain.handle("pi:appName", (event) => { assertSender(event); return app.getName(); });
 
   // One workspace per process. Native selection, never an arbitrary renderer path.
-  Menu.setApplicationMenu(Menu.buildFromTemplate([
+  refreshMenu = () => Menu.setApplicationMenu(Menu.buildFromTemplate([
     ...(process.platform === "darwin" ? [{ role: "appMenu" as const }] : []),
     { label: "File", submenu: [
       { label: "Open Workspace…", accelerator: "CmdOrCtrl+O", click: async () => {
@@ -222,6 +236,14 @@ async function start(workspace: string, save: (update: Preferences) => void) {
       })) },
       { type: "separator" }, { role: "togglefullscreen" },
     ] },
+    ...desktopMenu.menu(async (threadId, command, available) => {
+      try { await executeMenuCommand(threadId, command, available); }
+      catch {
+        if (!win.isDestroyed()) await dialog.showMessageBox(win, {
+          type: "error", message: "Could not execute extension command.",
+        });
+      }
+    }),
     { role: "help", submenu: [
       { label: "Pi security guide", click: () => { void shell.openExternal(piSecurityGuide).catch(console.error); } },
       { label: "Pi settings", click: () => { void shell.openExternal(piSettingsGuide).catch(console.error); } },
@@ -230,6 +252,7 @@ async function start(workspace: string, save: (update: Preferences) => void) {
       { label: "Reset security warning", click: () => save({ dismissSecurityNotice: false }) },
     ] },
   ]));
+  refreshMenu();
   app.on("window-all-closed", () => app.quit());
   let quitting = false;
   app.on("before-quit", (event) => {
