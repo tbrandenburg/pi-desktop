@@ -53,6 +53,24 @@ beforeAll(async () => {
   await mkdir(join(agentDir, "extensions"));
   await writeFile(join(agentDir, "extensions", "menu-fixture.ts"), `export default function(pi) {
     pi.registerCommand("menu-fixture", { handler: async () => pi.setSessionName("Menu fixture executed") });
+    pi.registerCommand("shortcut-fixture", { handler: async () => pi.setSessionName("Shortcut fixture executed") });
+    pi.registerCommand("second-shortcut", { handler: async () => pi.setSessionName("Second shortcut executed") });
+    pi.registerCommand("invalid-shortcut", { handler: async () => pi.setSessionName("Invalid shortcut executed") });
+    pi.registerCommand("setup-shortcuts", { handler: async () => {
+      pi.events.emit("pi-desktop:menu", { command: "invalid-shortcut", label: "Reserved", accelerator: "CmdOrCtrl+Shift+Z" });
+      pi.events.emit("pi-desktop:menu", { command: "invalid-shortcut", label: "Unmodified", accelerator: "T" });
+      pi.events.emit("pi-desktop:menu", { command: "invalid-shortcut", label: "Wrong location", location: "sidebar", accelerator: "CmdOrCtrl+Shift+T" });
+      pi.events.emit("pi-desktop:menu", { command: "missing", label: "Missing", accelerator: "CmdOrCtrl+Shift+T", replace: true });
+      pi.events.emit("pi-desktop:menu", { command: "shortcut-fixture", label: "Shortcut", locations: ["menu", "sidebar"], accelerator: "CmdOrCtrl+Shift+T" });
+      pi.events.emit("pi-desktop:menu", { command: "second-shortcut", label: "Second shortcut", accelerator: "CmdOrCtrl+Shift+T" });
+    } });
+    pi.registerCommand("update-shortcuts", { handler: async () => {
+      pi.events.emit("pi-desktop:menu", { command: "shortcut-fixture", label: "Shortcut moved", accelerator: "CmdOrCtrl+Shift+K", replace: true });
+    } });
+    pi.registerCommand("remove-shortcuts", { handler: async () => {
+      pi.events.emit("pi-desktop:menu", { command: "shortcut-fixture", label: null });
+      pi.events.emit("pi-desktop:menu", { command: "second-shortcut", label: "Second without shortcut", replace: true });
+    } });
     pi.registerCommand("widget-fixture", { handler: async () => pi.setSessionName("Widget fixture executed") });
     pi.registerCommand("setup-dashboard", { handler: async () => {
       pi.events.emit("pi-desktop:prompt", { id: "review", label: "Review", text: "Review changes" });
@@ -475,5 +493,43 @@ it("scopes prompt templates and widget command buttons to the selected live sess
   await call("deleteThread", a);
   expect(select(a)).toMatchObject({ prompts: [], widgets: [] });
   select(null);
+  await call("deleteThread", b);
+});
+
+it("allocates local native shortcuts to selected registered commands without overriding reserved keys", async () => {
+  type Item = { label?: string; enabled?: boolean; accelerator?: string; click?: () => void; submenu?: Item[] };
+  const menu = () => (shell.menu.buildFromTemplate.mock.calls.at(-1)?.[0] as Item[] | undefined)?.find(i => i.label === "Extensions")?.submenu ?? [];
+  const find = (label: string) => menu().find(item => item.label === label);
+  const a = (await call("createThread") as { metadata: { id: string } }).metadata.id;
+  const b = (await call("createThread") as { metadata: { id: string } }).metadata.id;
+  const invoke = (command: string) => call("sendMessage", a, { content: "/" + command });
+  call("setMenuThread", a);
+  await invoke("setup-shortcuts");
+  expect(find("Shortcut")).toMatchObject({ enabled: true, accelerator: "CmdOrCtrl+Shift+T" });
+  expect(find("Second shortcut")).toMatchObject({ enabled: true });
+  expect(find("Second shortcut")?.accelerator).toBeUndefined();
+  expect(menu().map(item => item.label)).toEqual([a, "Shortcut", "Second shortcut"]);
+  const stale = find("Shortcut")!.click!;
+  call("setMenuThread", b);
+  expect(menu().map(item => item.label)).toEqual([b]);
+  stale();
+  expect((await call("getThread", a) as { metadata: { title: string } }).metadata.title).not.toBe("Shortcut fixture executed");
+  call("setMenuThread", a);
+  await invoke("update-shortcuts");
+  expect(find("Shortcut")).toBeUndefined();
+  expect(find("Shortcut moved")?.accelerator).toBe("CmdOrCtrl+Shift+K");
+  expect(find("Second shortcut")?.accelerator).toBe("CmdOrCtrl+Shift+T");
+  stale();
+  expect((await call("getThread", a) as { metadata: { title: string } }).metadata.title).not.toBe("Shortcut fixture executed");
+  const removed = find("Shortcut moved")!.click!;
+  await invoke("remove-shortcuts");
+  expect(find("Shortcut moved")).toBeUndefined();
+  expect(find("Second without shortcut")?.accelerator).toBeUndefined();
+  expect(find("Second without shortcut")?.enabled).toBe(true);
+  removed();
+  expect((await call("getThread", a) as { metadata: { title: string } }).metadata.title).not.toBe("Shortcut fixture executed");
+  await call("deleteThread", a);
+  expect(menu()).toEqual([]);
+  call("setMenuThread", null);
   await call("deleteThread", b);
 });
