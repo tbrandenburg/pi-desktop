@@ -2,6 +2,8 @@ import type { MenuItemConstructorOptions } from "electron";
 import type { ExtensionFactory, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { z } from "zod";
 import { createNativeApps, type NativeAppState } from "./native-apps.mjs";
+import { changeTheme } from "./desktop-theme.mjs";
+import type { DesktopTheme } from "../shared/desktop-theme.js";
 import { actionLocations, type DesktopActions, type DesktopActionRequest, type DesktopNotice, type DesktopWidget, type WidgetAction } from "../shared/desktop-actions.js";
 
 const location = z.enum(["menu", ...actionLocations]);
@@ -55,6 +57,7 @@ export function createDesktopMenu(changed: () => void, notify: (notice: DesktopN
   const apps = createNativeApps();
   type Session = {
     apps: NativeAppState;
+    theme?: DesktopTheme;
     items: Map<string, Contribution>;
     statuses: Map<string, DesktopActions["statuses"][number]>;
     widgets: Map<string, Omit<DesktopWidget, "actions"> & { actions?: WidgetAction[] }>;
@@ -113,6 +116,12 @@ export function createDesktopMenu(changed: () => void, notify: (notice: DesktopN
     });
     pi.events.on("pi-desktop:app", data => {
       if (apps.change(session.apps, data) && id && sessions.get(id) === session) refresh(id);
+    });
+    pi.events.on("pi-desktop:theme", data => {
+      const next = changeTheme(session.theme, data);
+      if (next === session.theme) return;
+      if (next) session.theme = next; else delete session.theme;
+      if (id && sessions.get(id) === session) refresh(id);
     });
     pi.events.on("pi-desktop:notify", data => {
       const result = notice.safeParse(data);
@@ -183,7 +192,8 @@ export function createDesktopMenu(changed: () => void, notify: (notice: DesktopN
           .map(action => ({ ...action, enabled: session.idle() })) }),
       })) : [],
       prompts: [...(session?.prompts.values() ?? [])],
-      apps: [...(session?.apps.values() ?? [])].map(apps.descriptor) };
+      apps: [...(session?.apps.values() ?? [])].map(apps.descriptor),
+      ...(session?.theme ? { theme: session.theme } : {}) };
   };
   const runAction = async (request: DesktopActionRequest, run: RunCommand) => {
     const { threadId, command, location, widgetId } = request;
