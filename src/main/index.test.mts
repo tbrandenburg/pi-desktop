@@ -39,6 +39,7 @@ let originalArgv: string[];
 let windowOptions: unknown;
 let denyWindow: () => unknown;
 let navigate: (event: unknown) => void;
+let startNavigation: (details: { isMainFrame: boolean; isSameDocument: boolean }) => void;
 let permissionRequest: (...args: unknown[]) => void;
 let permissionCheck: () => boolean;
 let menuTemplate: unknown;
@@ -53,6 +54,7 @@ beforeAll(async () => {
   await Promise.all([workspace, other, agentDir].map(p => mkdir(p, { recursive: true })));
   await mkdir(join(agentDir, "extensions"));
   await writeFile(join(agentDir, "extensions", "menu-fixture.ts"), `export default function(pi) {
+    pi.registerCommand("app-fixture", { handler: async () => pi.events.emit("pi-desktop:app", { id: "proof", location: "right-sidebar", html: "<h1>Proof</h1>", tools: { refresh: () => ({ content: [{ type: "text", text: "Ready" }] }) } }) });
     pi.registerCommand("menu-fixture", { handler: async () => pi.setSessionName("Menu fixture executed") });
     pi.registerCommand("shortcut-fixture", { handler: async () => pi.setSessionName("Shortcut fixture executed") });
     pi.registerCommand("second-shortcut", { handler: async () => pi.setSessionName("Second shortcut executed") });
@@ -175,6 +177,7 @@ beforeAll(async () => {
   windowOptions = shell.BrowserWindow.mock.calls[0]![0];
   denyWindow = shell.contents.setWindowOpenHandler.mock.calls[0]![0];
   navigate = shell.contents.on.mock.calls.find(([name]) => name === "will-navigate")![1];
+  startNavigation = shell.contents.on.mock.calls.find(([name]) => name === "did-start-navigation")![1];
   permissionRequest = shell.contents.session.setPermissionRequestHandler.mock.calls[0]![0];
   permissionCheck = shell.contents.session.setPermissionCheckHandler.mock.calls[0]![0];
   menuTemplate = shell.menu.buildFromTemplate.mock.calls[0]![0];
@@ -560,4 +563,24 @@ it("allocates local native shortcuts to selected registered commands without ove
   expect(menu()).toEqual([]);
   call("setMenuThread", null);
   await call("deleteThread", b);
+});
+
+it("preserves app leases on subframe and same-document navigation; revokes them on renderer reload", async () => {
+  const threadId = (await call("createThread") as { metadata: { id: string } }).metadata.id;
+  call("setMenuThread", threadId);
+  await call("sendMessage", threadId, { content: "/app-fixture" });
+  const snapshot = call("setMenuThread", threadId) as import("../shared/desktop-actions.js").DesktopActions;
+  expect(snapshot.app).toMatchObject({ id: "proof", title: "proof" });
+  const { url } = await call("openNativeApp", { threadId, version: snapshot.app!.version }) as { url: string };
+  const request = { threadId, url, name: "refresh", args: "{}" };
+  for (const details of [{ isMainFrame: false, isSameDocument: false }, { isMainFrame: true, isSameDocument: true }]) {
+    startNavigation(details);
+    await expect(call("callNativeAppTool", request)).resolves.toEqual({ content: [{ type: "text", text: "Ready" }] });
+    expect(call("setMenuThread", threadId)).toEqual(snapshot);
+  }
+  startNavigation({ isMainFrame: true, isSameDocument: false });
+  await expect(call("callNativeAppTool", request)).rejects.toThrow("Tool not available");
+  expect((call("setMenuThread", threadId) as import("../shared/desktop-actions.js").DesktopActions).app).toEqual(snapshot.app);
+  call("setMenuThread", null);
+  await call("deleteThread", threadId);
 });
