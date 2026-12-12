@@ -79,8 +79,14 @@ export async function compareLibraries({ app, page, threadId, url }) {
         assert.deepEqual(await page.evaluate(() => window.__comparisonCalls), ["refresh", "unregistered"]);
         result.stages.push("unregistered handler denied");
         const networkBlocked = await guest.locator("body").evaluate(async () => {
-          try { await fetch("https://example.invalid/", { signal: AbortSignal.timeout(2000) }); return false; }
-          catch { return true; }
+          // A DNS failure alone is not evidence of CSP enforcement.
+          const violated = new Promise(resolve => {
+            document.addEventListener("securitypolicyviolation", event => {
+              if (event.effectiveDirective === "connect-src") resolve(true);
+            }, { once: true });
+          });
+          void fetch("https://example.invalid/", { signal: AbortSignal.timeout(2000) }).catch(() => {});
+          return Promise.race([violated, new Promise(resolve => setTimeout(() => resolve(false), 3000))]);
         });
         assert.equal(networkBlocked, true);
         result.stages.push("guest network request rejected");
