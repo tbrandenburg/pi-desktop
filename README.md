@@ -92,6 +92,83 @@ as Windows, Linux and macOS binaries — without forking or patching pi-desktop.
 
 ## UI extendability
 
+**Live UI ✨** — Ask the agent to create, move, update or remove desktop
+widgets, status information and prompt templates in real time. The built-in
+`live_ui` tool uses the existing session-scoped UI surfaces; no restart or
+additional extension installation is needed for changes. These are plain-text
+snapshots, not background monitors. [Details and opt-out](docs/extensions.md#live-ui-built-in).
+
+### Live UI in action
+
+Just chat with the agent to change the desktop — no settings panel or manual
+layout editor is needed. Expand a scenario below to see the whole interface
+before and after a request.
+
+<details open>
+<summary><strong>Default</strong></summary>
+
+<img src="assets/live-ui-demo/default.svg" width="850" alt="Default — How can I help with your project?" />
+
+</details>
+
+<details>
+<summary><strong>Dashboard</strong> — “Add a project dashboard on the right.”</summary>
+
+<img src="assets/live-ui-demo/dashboard.svg" width="850" alt="Dashboard — Add a project dashboard on the right." />
+
+</details>
+
+<details>
+<summary><strong>Move widget</strong> — “Move the dashboard to the header.”</summary>
+
+<img src="assets/live-ui-demo/move-widget.svg" width="850" alt="Move widget — Move the dashboard to the header." />
+
+</details>
+
+<details>
+<summary><strong>Task list</strong> — “Show my remaining tasks in the left sidebar.”</summary>
+
+<img src="assets/live-ui-demo/task-list.svg" width="850" alt="Task list — Show my remaining tasks in the left sidebar." />
+
+</details>
+
+<details>
+<summary><strong>Live status</strong> — “Show the build status at the bottom.”</summary>
+
+<img src="assets/live-ui-demo/live-status.svg" width="850" alt="Live status — Show the build status at the bottom." />
+
+</details>
+
+<details>
+<summary><strong>Prompt template</strong> — “Add a reusable prompt for code reviews.”</summary>
+
+<img src="assets/live-ui-demo/prompt-template.svg" width="850" alt="Prompt template — Add a reusable prompt for code reviews." />
+
+</details>
+
+<details>
+<summary><strong>Composer widget</strong> — “Show my context above the message input.”</summary>
+
+<img src="assets/live-ui-demo/composer-widget.svg" width="850" alt="Composer widget — Show my context above the message input." />
+
+</details>
+
+<details>
+<summary><strong>Reset UI</strong> — “Reset my Live UI.”</summary>
+
+<img src="assets/live-ui-demo/reset-ui.svg" width="850" alt="Reset UI — Reset my Live UI." />
+
+</details>
+
+For the original button-switching experience, open
+[the standalone interactive demo](assets/live-ui-demo/index.html) in a browser from a local
+checkout (keep the SVGs alongside it). It includes all eight scenarios,
+Previous/Next navigation and a working prompt-template draft insertion.
+
+*Illustrative UI mockups, not screenshots of the packaged application.
+Example project data is fictional; scenarios are independent snapshots.
+The demo does not execute the Pi agent or change a real desktop.*
+
 Normal Pi extensions can contribute commands in six locations, native
 keyboard shortcuts, live status, interactive text widgets in five locations,
 prompt templates and notifications. No upstream UI patches are needed.

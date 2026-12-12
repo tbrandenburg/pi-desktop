@@ -5,6 +5,7 @@ import { z } from "zod";
 import { seedBundledProfile } from "./bundled-profile.mjs";
 import { createWorkspaceHandlers, guardUnsupportedCommands } from "./workspace-client.mjs";
 import { createDesktopMenu } from "./desktop-menu.mjs";
+import { createLiveUiExtension } from "./live-ui.mjs";
 import { actionLocations } from "../shared/desktop-actions.js";
 import { configureUserData } from "./user-data.mjs";
 
@@ -96,7 +97,9 @@ async function start(workspace: string, save: (update: Preferences) => void) {
           { name: "tool-search", factory: createToolSearchExtension(), builtin: true, replaceable: true },
           { name: "mcp", factory: createMcpExtension(), builtin: true, replaceable: true },
           guardUnsupportedCommands,
-          ...(cwd === workspace ? [desktopMenu.factory] : []),
+          ...(cwd === workspace ? [desktopMenu.factory,
+            { name: "live-ui", factory: createLiveUiExtension(desktopMenu.runLiveUi), builtin: true, replaceable: true },
+          ] : []),
         ],
       });
       await resourceLoader.reload();

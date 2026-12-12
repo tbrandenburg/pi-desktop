@@ -83,6 +83,28 @@ the allocation. As with other fields, replacement is complete: omit
 `accelerator` in a replacement to remove it. Only registered, selected-session
 commands can execute, and shortcuts are disabled during agent runs.
 
+## Live UI (built in)
+
+Ask the agent in chat to create, move, update or remove a dashboard, status
+or prompt template. The native `live-ui` extension registers the `live_ui`
+tool by default. It reuses the same plain-text contribution limits and five
+widget locations below, without adding renderer code or IPC. For example:
+
+- “Put a project dashboard on the right with the results of the last test run.”
+- “Move the dashboard to the header.”
+- “Add a prompt template for reviewing my Git changes.”
+- “Reset my Live UI.”
+
+The tool lists and resets only its own contributions. IDs are local to the
+current live session and use the reserved `live-ui:` prefix internally;
+other extension events cannot modify that namespace. The 16-item per-kind
+limits are shared with normal extensions. Updates replace whole entries;
+widgets and statuses are snapshots, not automatic background monitors.
+The agent cannot register commands, shortcuts, HTML or executable UI through
+this tool. Prompt templates only insert drafts. Nothing is persisted across
+session shutdown. To opt out, add `"-builtin:live-ui"` to the native Pi
+`extensions` setting and restart pi-desktop.
+
 ## Status and text widgets
 
 Extensions can also publish dynamic, plain-text information with Pi events:
