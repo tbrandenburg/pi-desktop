@@ -9,5 +9,5 @@
   --color-ring-primary: var(--ring);
   --border-radius-lg: var(--radius);
 }
-.pi-desktop-select { font-size: 0.75rem; }
+.pi-desktop-select { font-size: 0.75rem; max-inline-size: min(8rem, 100%); }
 .pi-desktop-sidebar { width: var(--desktop-sidebar-width, 16rem); }
