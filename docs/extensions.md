@@ -15,20 +15,46 @@ Omit `location` (or use `"menu"`) for the native Extensions menu. Use
 `location: "sidebar"` for a button below the thread list, or
 `location: "composer"` for an item in the compact Extensions selector next
 to the model picker. Use `"header"` or `"footer"` for compact command selectors
-in the desktop header or status bar. Each command may contribute once; the first
-valid registration wins. Empty extension sections are hidden.
+in the desktop header or status bar. Alternatively, use `locations` instead of
+`location` to show the same command in several places:
+
+```ts
+pi.events.emit("pi-desktop:menu", {
+  label: "Run tests",
+  command: "run-tests",
+  locations: ["menu", "sidebar", "composer"],
+});
+```
+
+The first valid registration for a command still wins, unless you explicitly
+replace it with a complete new contribution (`replace: true`). The locations
+are replaced, not merged; omitting both location fields defaults to the menu.
+Repeated locations in the array are deduplicated. To remove the contribution,
+emit `{ command: "run-tests", label: null }`. This removes the UI entries,
+not the underlying Pi command.
+
+```ts
+pi.events.emit("pi-desktop:menu", {
+  label: "Retry tests",
+  command: "run-tests",
+  locations: ["sidebar", "composer"],
+  replace: true,
+});
+```
+
+Empty extension sections are hidden.
 
 The command is the name of an existing extension command, without a leading
 slash or arguments. The label is plain text (1–120 characters). Command names
 use letters, digits, underscores, dots, colons or hyphens, beginning with a
-letter or digit. Invalid contributions and duplicate command names are ignored.
+letter or digit. Invalid contributions (including both location fields together) and ordinary duplicate registrations are ignored.
 
 Only the selected live Pi session's contributions appear on any surface. A saved session that
 has not yet been opened by the adapter has no contributions. Commands are
 disabled during an agent run. Activating a contribution invokes the native command in that
 session, not a model prompt. The event is harmless in the Pi CLI.
 
-## Status and sidebar widgets
+## Status and text widgets
 
 Extensions can also publish dynamic, plain-text information with Pi events:
 
@@ -46,6 +72,10 @@ pi.events.emit("pi-desktop:widget", {
 
 Emit again with the same ID to replace a contribution. Remove it with
 `{ id: "git", text: null }` or `{ id: "project", lines: null }` respectively.
+Widgets default to the sidebar. Set `location: "composer"` to show a text widget
+just below the stock composer in a bounded, scrollable desktop-owned area.
+Updating a widget replaces its location as well as its text; removal only needs
+its ID and null lines.
 Widget titles are optional (default to the ID). IDs use the same syntax as
 command names; choose extension-specific IDs to avoid collisions. Each live
 session may hold up to 16 statuses and 16 widgets. Status text is limited

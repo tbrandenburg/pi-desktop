@@ -151,11 +151,15 @@ try {
       pi.registerCommand("header-fixture", { handler: async () => {
         pi.events.emit("pi-desktop:status", { id: "git", text: "main · updated" });
         pi.events.emit("pi-desktop:widget", { id: "project", title: "Project status", lines: ["Build: successful"] });
+        pi.events.emit("pi-desktop:menu", { command: "sidebar-fixture", label: "Retry sidebar action", locations: ["menu", "sidebar", "composer"], replace: true });
+        pi.events.emit("pi-desktop:widget", { id: "context", title: "Context", lines: ["Context ready"], location: "composer" });
         pi.setSessionName("Header fixture executed");
       } });
       pi.registerCommand("footer-fixture", { handler: async () => {
         pi.events.emit("pi-desktop:status", { id: "git", text: null });
         pi.events.emit("pi-desktop:widget", { id: "project", lines: null });
+        pi.events.emit("pi-desktop:widget", { id: "context", lines: null });
+        pi.events.emit("pi-desktop:menu", { command: "sidebar-fixture", label: null });
         pi.setSessionName("Footer fixture executed");
       } });
       pi.on("session_start", () => {
@@ -434,11 +438,30 @@ try {
     await page.waitForFunction(async id => (await window.pi.client.getThread(id)).metadata.title === "Header fixture executed", thread.id);
     await page.getByLabel("Extension status", { exact: true }).getByText("main · updated", { exact: true }).waitFor({ timeout });
     await page.getByLabel("Sidebar widgets", { exact: true }).getByText("Build: successful", { exact: true }).waitFor({ timeout });
+    const updatedAction = page.getByRole("button", { name: "Retry sidebar action", exact: true });
+    await updatedAction.waitFor({ timeout });
+    await page.getByLabel("Extension actions", { exact: true }).locator('option[value="sidebar-fixture"]').filter({ hasText: "Retry sidebar action" }).waitFor({ state: "attached", timeout });
+    await page.getByLabel("Composer widgets", { exact: true }).getByText("Context ready", { exact: true }).waitFor({ timeout });
+    assert.equal(await page.getByRole("button", { name: "Sidebar action", exact: true }).count(), 0);
+    await app.evaluate(({ Menu, BrowserWindow }) => {
+      const item = Menu.getApplicationMenu().items.find(i => i.label === "Extensions")?.submenu.items.find(i => i.label === "Retry sidebar action");
+      if (!item?.enabled) throw new Error("Missing updated native contribution");
+      item.click(item, BrowserWindow.getFocusedWindow(), {});
+    });
+    await page.waitForFunction(async id => (await window.pi.client.getThread(id)).metadata.title === "Sidebar fixture executed", thread.id);
+    await page.getByLabel("Extension actions", { exact: true }).selectOption("composer-fixture", { timeout });
+    await page.waitForFunction(async id => (await window.pi.client.getThread(id)).metadata.title === "Composer fixture executed", thread.id);
+    await page.getByLabel("Extension actions", { exact: true }).selectOption("sidebar-fixture", { timeout });
+    await page.waitForFunction(async id => (await window.pi.client.getThread(id)).metadata.title === "Sidebar fixture executed", thread.id);
     await screenshot("07c-extension-surfaces");
     await page.getByLabel("Footer extension actions", { exact: true }).selectOption("footer-fixture", { timeout });
     await page.waitForFunction(async id => (await window.pi.client.getThread(id)).metadata.title === "Footer fixture executed", thread.id);
     await page.getByText("main · updated", { exact: true }).waitFor({ state: "hidden", timeout });
     await page.getByLabel("Sidebar widgets", { exact: true }).waitFor({ state: "hidden", timeout });
+    await page.getByLabel("Composer widgets", { exact: true }).waitFor({ state: "hidden", timeout });
+    await updatedAction.waitFor({ state: "hidden", timeout });
+    assert.equal(await page.getByLabel("Extension actions", { exact: true }).locator('option[value="sidebar-fixture"]').count(), 0);
+    assert.equal(await app.evaluate(({ Menu }) => Menu.getApplicationMenu().items.find(i => i.label === "Extensions")?.submenu.items.some(i => i.label === "Retry sidebar action")), false);
     assert.equal(fixture.requests.length, beforeMenu, "Header and footer commands must not invoke a model");
   }
   await close();
