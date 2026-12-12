@@ -33,7 +33,13 @@ export default function(pi) {
       return {content:[{type:"text",text:"Updated"}],structuredContent:{count}};
     }
   }});
-  pi.on("session_start",publish);
+  pi.on("session_start",()=>{
+    publish();
+    // Exercise the existing native extension command surface, not the
+    // conversation composer's optimistic model-run path.
+    pi.events.emit("pi-desktop:menu",{command:"remove-app-fixture",label:"Remove app fixture",location:"composer"});
+    pi.events.emit("pi-desktop:menu",{command:"restore-app-fixture",label:"Restore app fixture",location:"composer"});
+  });
   pi.registerCommand("remove-app-fixture",{handler:async()=>pi.events.emit("pi-desktop:app",{id:"activity",html:null})});
   pi.registerCommand("restore-app-fixture",{handler:async()=>publish()});
 }
