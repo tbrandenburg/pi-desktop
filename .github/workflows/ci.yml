@@ -129,6 +129,7 @@ jobs:
           npm run build:renderer
           npx electron-builder --config branding-test-builder.yml --linux dir --x64 --publish never
           xvfb-run -a --server-args="-screen 0 1440x1000x24" node scripts/e2e/branding.mjs
+          xvfb-run -a --server-args="-screen 0 1440x1000x24" npm run test:e2e:native-apps -- --sdk --branding
       - uses: actions/upload-artifact@v7
         if: always()
         with:
