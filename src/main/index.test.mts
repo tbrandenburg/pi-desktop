@@ -572,8 +572,8 @@ it("preserves app leases on subframe and same-document navigation; revokes them 
   call("setMenuThread", threadId);
   await call("sendMessage", threadId, { content: "/app-fixture" });
   const snapshot = call("setMenuThread", threadId) as import("../shared/desktop-actions.js").DesktopActions;
-  expect(snapshot.app).toMatchObject({ id: "proof", title: "proof" });
-  const { url } = await call("openNativeApp", { threadId, version: snapshot.app!.version }) as { url: string };
+  expect(snapshot.apps[0]).toMatchObject({ id: "proof", title: "proof" });
+  const { url } = await call("openNativeApp", { threadId, version: snapshot.apps[0]!.version }) as { url: string };
   const request = { threadId, url, name: "refresh", args: "{}" };
   for (const details of [{ isMainFrame: false, isSameDocument: false }, { isMainFrame: true, isSameDocument: true }]) {
     startNavigation(details);
@@ -588,14 +588,14 @@ it("preserves app leases on subframe and same-document navigation; revokes them 
   frameNavigation({ frame: { url: url + "#fragment" }, preventDefault });
   expect(preventDefault).toHaveBeenCalledOnce();
   await expect(call("callNativeAppTool", request)).rejects.toThrow("Tool not available");
-  const reopened = await call("openNativeApp", { threadId, version: snapshot.app!.version }) as { url: string };
+  const reopened = await call("openNativeApp", { threadId, version: snapshot.apps[0]!.version }) as { url: string };
   startNavigation({ isMainFrame: false, isSameDocument: false, frame: { url: reopened.url } });
   await expect(call("callNativeAppTool", { ...request, url: reopened.url })).rejects.toThrow("Tool not available");
   expect(call("setMenuThread", threadId)).toEqual(snapshot);
-  const finalFrame = await call("openNativeApp", { threadId, version: snapshot.app!.version }) as { url: string };
+  const finalFrame = await call("openNativeApp", { threadId, version: snapshot.apps[0]!.version }) as { url: string };
   startNavigation({ isMainFrame: true, isSameDocument: false });
   await expect(call("callNativeAppTool", { ...request, url: finalFrame.url })).rejects.toThrow("Tool not available");
-  expect((call("setMenuThread", threadId) as import("../shared/desktop-actions.js").DesktopActions).app).toEqual(snapshot.app);
+  expect((call("setMenuThread", threadId) as import("../shared/desktop-actions.js").DesktopActions).apps).toEqual(snapshot.apps);
   call("setMenuThread", null);
   await call("deleteThread", threadId);
 });
