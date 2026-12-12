@@ -13,7 +13,7 @@ const setup = (allowed = "thread-1") => {
   const call = (name: string, raw: unknown, event: unknown = {}) => handlers.get("pi:mcpApps:" + name)!(event, raw);
   const session = createAppsSession();
   session.link("demo", {
-    tools: new Map([["bump", { visibility: ["app"] }], ["show", { resourceUri: "ui://demo/a", visibility: ["model", "app"] }]]),
+    tools: new Map([["bump", { visibility: ["app"], explicitApp: true }], ["show", { resourceUri: "ui://demo/a", visibility: ["model", "app"], explicitApp: false }]]),
     hidden: () => false,
     request: vi.fn(async (method: string) => method === "resources/read"
       ? { contents: [{ uri: "ui://demo/a", mimeType: APP_MIME, text: "<p>app</p>" }] } : { content: [] }),
@@ -115,4 +115,12 @@ it("given oversized tool arguments from a guest when forwarded then the bridge r
   const { call } = setup();
   await expect(call("callTool", { threadId: "thread-1", toolCallId: "call-1", name: "bump", arguments: { big: "x".repeat(100_001) } })).rejects.toThrow("Arguments too large");
   expect(await call("callTool", { threadId: "thread-1", toolCallId: "call-1", name: "bump", arguments: { ok: "x".repeat(1000) } })).toEqual({ content: [] });
+});
+
+it("given the Pi extension when registered then it hooks results, agent end and session shutdown", async () => {
+  const host = createAppsHost();
+  const { extension } = await host.session();
+  const events: string[] = [];
+  extension({ on: (name: string) => { events.push(name); } } as never);
+  expect(events.sort()).toEqual(["agent_end", "session_shutdown", "tool_result"]);
 });

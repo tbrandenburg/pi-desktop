@@ -18,9 +18,9 @@ const fake = () => {
 };
 
 it("given metadata variants when parsed then visibility defaults to model and app and only ui:// uris are kept", () => {
-  expect(toolMeta({ name: "a" })).toEqual({ visibility: ["model", "app"] });
+  expect(toolMeta({ name: "a" })).toEqual({ visibility: ["model", "app"], explicitApp: false });
   expect(toolMeta({ name: "a", _meta: { ui: { resourceUri: "ui://s/x", visibility: ["app", "bogus"] } } }))
-    .toEqual({ resourceUri: "ui://s/x", visibility: ["app"] });
+    .toEqual({ resourceUri: "ui://s/x", visibility: ["app"], explicitApp: true });
   expect(toolMeta({ name: "a", _meta: { "ui/resourceUri": "ui://s/legacy" } }).resourceUri).toBe("ui://s/legacy");
   expect(toolMeta({ name: "a", _meta: { ui: { resourceUri: "https://evil/x" } } }).resourceUri).toBeUndefined();
 });
@@ -185,4 +185,20 @@ it("given a JSON-RPC batch from Pi when sent then it is rejected and nothing is 
   const before = sent.length;
   await expect(wrapped.send([{ jsonrpc: "2.0", id: 70, method: "tools/call", params: { name: "bump" } }] as never)).rejects.toThrow("batches");
   expect(sent.length).toBe(before);
+});
+
+it("given Pi's own exposure resolution when compared then hiddenIn agrees across servers, overrides, patterns and disabled servers", async () => {
+  const url = new URL("./core/mcp-servers.js", import.meta.resolve("@earendil-works/pi-coding-agent"));
+  const pi = await import(url.href) as { getMcpToolExposure(config: object, tool: string): string };
+  const configs = [
+    {}, { exposure: "hidden" }, { exposure: "direct" },
+    { exposure: "hidden", toolExposure: { ok: "direct", "ok_*": "deferred" } },
+    { exposure: "direct", toolExposure: { secret: "hidden", "admin_*": "hidden", "*_x": "direct" } },
+    { toolExposure: { "a.b": "hidden", "*": "hidden" } },
+  ];
+  for (const config of configs) {
+    for (const tool of ["ok", "ok_1", "secret", "admin_x", "other", "a.b", "axb"]) {
+      expect(hiddenIn(config)(tool), JSON.stringify([config, tool])).toBe(pi.getMcpToolExposure(config, tool) === "hidden");
+    }
+  }
 });

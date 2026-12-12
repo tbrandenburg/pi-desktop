@@ -5,9 +5,9 @@ import { APP_MIME, type AppsLink } from "./types.mjs";
 const link = (request: AppsLink["request"] = vi.fn(async () => ({})), hidden: AppsLink["hidden"] = () => false): AppsLink => ({
   request, hidden,
   tools: new Map([
-    ["show", { resourceUri: "ui://demo/app", visibility: ["model", "app"] }],
-    ["bump", { visibility: ["app"] }],
-    ["secret_model", { visibility: ["model"] }],
+    ["show", { resourceUri: "ui://demo/app", visibility: ["model", "app"], explicitApp: false }],
+    ["bump", { visibility: ["app"], explicitApp: true }],
+    ["secret_model", { visibility: ["model"], explicitApp: false }],
   ]),
 });
 const bound = (request?: AppsLink["request"]) => {
@@ -141,4 +141,23 @@ it("given more than 100 app calls when recorded then the oldest is evicted and o
   expect(session.describe("c0")).toBeUndefined();
   expect(session.describe("c100")).toBeDefined();
   await expect(session.readApp("c100", "ui://demo/app")).rejects.toThrow("too large");
+});
+
+it("given an implicit-visibility tool when a guest calls it then it is refused while an explicit app tool runs", async () => {
+  const request = vi.fn(async () => ({ content: [] }));
+  const session = bound(request);
+  await expect(session.callTool("call-1", "show", {})).rejects.toThrow("not available to apps");
+  await expect(session.callTool("call-1", "secret_model", {})).rejects.toThrow("not available to apps");
+  expect(request).not.toHaveBeenCalled();
+  await expect(session.callTool("call-1", "bump", {})).resolves.toEqual({ content: [] });
+});
+
+it("given an unmatched finished result when the agent run ends then a later identical call binds unambiguously", () => {
+  const session = createAppsSession();
+  session.link("demo", link());
+  session.recordResult("demo", "show", { a: 1 }, { content: [], structuredContent: { stale: true } });
+  session.clearPending();
+  session.recordResult("demo", "show", { a: 1 }, { content: [], structuredContent: { fresh: true } });
+  session.onToolResult({ toolCallId: "later", input: { a: 1 }, details: { server: "demo", tool: "show" } });
+  expect(session.describe("later")).toBeDefined();
 });
