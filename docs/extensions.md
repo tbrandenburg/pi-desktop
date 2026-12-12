@@ -1,7 +1,7 @@
 # Desktop extension contributions
 
 A normal Pi extension can opt into the desktop's native Extensions menu,
-sidebar, composer, header or footer.
+left sidebar, right sidebar, composer, header or footer.
 Register a Pi command, then emit the following event in `session_start`:
 
 ```ts
@@ -12,7 +12,8 @@ pi.events.emit("pi-desktop:menu", {
 ```
 
 Omit `location` (or use `"menu"`) for the native Extensions menu. Use
-`location: "sidebar"` for a button below the thread list, or
+`location: "sidebar"` for a button below the thread list,
+`location: "right-sidebar"` for a button in the optional right panel, or
 `location: "composer"` for an item in the compact Extensions selector next
 to the model picker. Use `"header"` or `"footer"` for compact command selectors
 in the desktop header or status bar. Alternatively, use `locations` instead of
@@ -42,7 +43,9 @@ pi.events.emit("pi-desktop:menu", {
 });
 ```
 
-Empty extension sections are hidden.
+Empty extension sections are hidden. The right sidebar appears only when it
+has commands or widgets for the selected session. It scrolls independently
+and can be collapsed locally; the toggle is not persisted.
 
 The command is the name of an existing extension command, without a leading
 slash or arguments. The label is plain text (1–120 characters). Command names
@@ -98,8 +101,12 @@ pi.events.emit("pi-desktop:widget", {
 
 Emit again with the same ID to replace a contribution. Remove it with
 `{ id: "git", text: null }` or `{ id: "project", lines: null }` respectively.
-Widgets default to the sidebar. Set `location: "composer"` to show a text widget
-just below the stock composer in a bounded, scrollable desktop-owned area.
+Widgets default to the left sidebar (`"sidebar"`). Set `location` to
+`"right-sidebar"`, `"composer"`, `"header"` or `"footer"` to move them to
+another graphical command location. Composer widgets appear below the stock
+composer; header widgets appear below the header and footer widgets above the
+status bar. Horizontal widget strips are bounded and scrollable and disappear
+when empty, including when there are no footer commands or statuses.
 Updating a widget replaces its location as well as its text; removal only needs
 its ID and null lines.
 Widget titles are optional (default to the ID). IDs use the same syntax as

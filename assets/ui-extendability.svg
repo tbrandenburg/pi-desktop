@@ -1,6 +1,6 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="670" viewBox="0 0 1000 670" role="img" aria-labelledby="title desc">
+<svg xmlns="http://www.w3.org/2000/svg" width="1244" height="770" viewBox="0 0 1244 770" role="img" aria-labelledby="title desc">
   <title id="title">pi-desktop UI extendability</title>
-  <desc id="desc">Green: native menu commands and shortcuts, header, sidebar commands and widgets, notifications, composer commands and prompt templates, composer widgets, footer status and commands. Yellow: future MCP Apps inside chat and optional welcome shortcuts. Red: upstream-owned thread list, message rendering, tool and reasoning UI and message actions. MCP Apps are not implemented.</desc>
+  <desc id="desc">Green: native menu commands and shortcuts, header and footer commands and widgets, left and right sidebar commands and widgets, notifications, composer commands and prompt templates, composer widgets, footer status. Yellow: future MCP Apps inside chat and optional welcome shortcuts. Red: upstream-owned thread list, message rendering, tool and reasoning UI and message actions. MCP Apps are not implemented.</desc>
   <style>
     text {font-family:system-ui,-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif; font-size:15px; fill:#24292f}
     .bg {fill:#ffffff} .panel {fill:#f6f8fa;stroke:#d0d7de;stroke-width:1.5} .card {fill:#ffffff;stroke:#d0d7de;stroke-width:1.5}
@@ -13,21 +13,24 @@
       .gtext {fill:#76d88f} .ytext {fill:#e3b341} .rtext {fill:#f4707a} .bar {fill:#46c96b} .line {stroke:#30363d}
     }
   </style>
-  <rect class="bg" width="1000" height="670" rx="16"/>
+  <rect class="bg" width="1244" height="770" rx="16"/>
   <text class="heading" x="24" y="34">pi-desktop · UI extendability</text>
   <rect class="green" x="24" y="48" width="14" height="14" rx="3"/><text class="muted" x="46" y="60">Implemented</text>
   <rect class="yellow" x="189" y="48" width="14" height="14" rx="3"/><text class="muted" x="211" y="60">Future / exploratory</text>
   <rect class="red" x="402" y="48" width="14" height="14" rx="3"/><text class="muted" x="424" y="60">Upstream-owned</text>
-  <text class="muted" x="976" y="60" text-anchor="end">Current development branch</text>
-  <rect class="panel" x="24" y="80" width="952" height="548" rx="10"/>
+  <text class="muted" x="1220" y="60" text-anchor="end">Current development branch</text>
+  <rect class="panel" x="24" y="80" width="1196" height="648" rx="10"/>
   <!-- Native application menu and header -->
-  <rect class="card" x="36" y="92" width="928" height="35" rx="5"/>
+  <rect class="card" x="36" y="92" width="1172" height="35" rx="5"/>
   <text x="48" y="115">File</text><text x="90" y="115">Edit</text><text x="135" y="115">View</text>
   <rect class="green" x="188" y="97" width="129" height="25" rx="5"/><text class="bold gtext" x="200" y="115">Extensions</text>
   <rect class="green" x="701" y="97" width="250" height="25" rx="5"/><text class="gtext" x="713" y="115">Run tests · Ctrl/Cmd + Shift + T</text>
-  <rect class="green" x="36" y="136" width="928" height="38" rx="5"/>
-  <text class="bold" x="49" y="160">pi-desktop</text><text class="muted" x="150" y="160">~/project</text><text class="gtext" x="951" y="160" text-anchor="end">Header commands</text>
+  <rect class="green" x="36" y="136" width="1172" height="38" rx="5"/>
+  <text class="bold" x="49" y="160">pi-desktop</text><text class="muted" x="150" y="160">~/project</text><text class="gtext" x="1195" y="160" text-anchor="end">Header commands</text>
+  <rect class="green" x="36" y="184" width="1172" height="42" rx="5"/>
+  <text class="bold gtext" x="49" y="210">Header widgets</text><text class="muted" x="215" y="210">Branch: main · Environment: dev · CI passing</text>
   <!-- Sidebar -->
+  <g transform="translate(0 52)">
   <rect class="red" x="36" y="184" width="244" height="126" rx="6"/>
   <text class="bold" x="49" y="207">Threads</text><text class="bold" x="265" y="207" text-anchor="end">+</text>
   <rect class="card" x="48" y="218" width="220" height="25" rx="4"/><text x="57" y="236">Project activity</text>
@@ -40,7 +43,9 @@
   <rect class="card" x="49" y="499" width="98" height="29" rx="5"/><text x="61" y="518">Show diff</text>
   <rect class="card" x="155" y="499" width="112" height="29" rx="5"/><text x="169" y="518">Run tests</text>
   <text class="muted gtext" x="49" y="552">Interactive text widgets</text><text class="muted" x="49" y="575">Live updates · collapse · actions</text>
+  </g>
   <!-- Conversation -->
+  <g transform="translate(0 52)">
   <rect class="red" x="292" y="184" width="672" height="290" rx="6"/>
   <text class="muted rtext" x="305" y="204">Stock conversation / message rendering</text>
   <rect class="green" x="704" y="193" width="248" height="33" rx="5"/><text class="gtext" x="716" y="215">Native notification · Build ready</text>
@@ -63,7 +68,20 @@
   <rect class="green" x="643" y="520" width="158" height="26" rx="5"/><text class="gtext" x="654" y="538">Prompt templates</text>
   <text class="bold" x="947" y="540" text-anchor="end">Send ↑</text>
   <rect class="green" x="292" y="562" width="672" height="32" rx="5"/><text class="bold gtext" x="305" y="583">Composer widgets</text><text class="muted" x="487" y="583">Build ready · Run again · View logs</text>
-  <rect class="green" x="36" y="602" width="928" height="18" rx="4"/><text class="muted gtext" x="49" y="615">Footer · live status: main · Context 32%</text><text class="muted gtext" x="951" y="615" text-anchor="end">Footer commands</text>
-  <text class="muted" x="24" y="649">5 command locations · 2 widget locations · 5 desktop events · no upstream patches</text>
-  <text class="muted ytext" x="976" y="649" text-anchor="end">Optional future: welcome shortcuts</text>
+  </g>
+  <!-- Right sidebar -->
+  <rect class="green" x="976" y="236" width="232" height="410" rx="6"/>
+  <text class="bold gtext" x="989" y="260">Right sidebar</text><text class="muted" x="1195" y="260" text-anchor="end">Hide ›</text>
+  <rect class="card" x="988" y="275" width="208" height="77" rx="5"/>
+  <text class="bold" x="1000" y="296">Commands</text><text x="1000" y="322">Show diff</text><text x="1000" y="341">View logs</text>
+  <rect class="card" x="988" y="362" width="208" height="108" rx="5"/>
+  <text class="bold" x="1000" y="385">Modified files</text><text class="muted" x="1000" y="408">main.tsx</text><text class="muted" x="1000" y="429">README.md</text><text class="muted gtext" x="1000" y="451">2 changed files</text>
+  <rect class="card" x="988" y="480" width="208" height="75" rx="5"/>
+  <text class="bold" x="1000" y="503">Build status</text><text class="gtext" x="1000" y="528">All tests passed</text>
+  <text class="muted gtext" x="989" y="582">Interactive widgets</text><text class="muted" x="989" y="605">Independent scroll</text><text class="muted" x="989" y="628">Hidden when empty</text>
+  <rect class="green" x="36" y="654" width="1172" height="40" rx="5"/>
+  <text class="bold gtext" x="49" y="679">Footer widgets</text><text class="muted" x="215" y="679">Tests: passed · Build ready · View logs</text>
+  <rect class="green" x="36" y="702" width="1172" height="18" rx="4"/><text class="muted gtext" x="49" y="715">Footer · live status: main · Context 32%</text><text class="muted gtext" x="1195" y="715" text-anchor="end">Footer commands</text>
+  <text class="muted" x="24" y="749">6 command locations · 5 widget locations · 5 desktop events · no upstream patches</text>
+  <text class="muted ytext" x="1220" y="749" text-anchor="end">Optional future: welcome shortcuts</text>
 </svg>

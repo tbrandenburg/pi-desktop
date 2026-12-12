@@ -87,18 +87,21 @@ beforeAll(async () => {
       pi.events.emit("pi-desktop:prompt", { id: "review", label: "Retry", text: "Review again" });
       pi.events.emit("pi-desktop:widget", { id: "dashboard", lines: ["Updated"], location: "sidebar", actions: [{ label: "Run", command: "widget-fixture" }] });
     } });
+    pi.registerCommand("move-dashboard-header", { handler: async () => pi.events.emit("pi-desktop:widget", { id: "dashboard", lines: ["Header"], location: "header", actions: [{ label: "Run", command: "widget-fixture" }] }) });
+    pi.registerCommand("move-dashboard-footer", { handler: async () => pi.events.emit("pi-desktop:widget", { id: "dashboard", lines: ["Footer"], location: "footer", actions: [{ label: "Run", command: "widget-fixture" }] }) });
+    pi.registerCommand("move-dashboard-right-sidebar", { handler: async () => pi.events.emit("pi-desktop:widget", { id: "dashboard", lines: ["Right"], location: "right-sidebar", actions: [{ label: "Run", command: "widget-fixture" }] }) });
     pi.registerCommand("remove-dashboard", { handler: async () => {
       pi.events.emit("pi-desktop:prompt", { id: "review", text: null });
       pi.events.emit("pi-desktop:widget", { id: "dashboard", lines: null });
     } });
     pi.registerCommand("multi-fixture", { handler: async () => pi.setSessionName("Multi fixture executed") });
     pi.registerCommand("setup-multi", { handler: async () => {
-      pi.events.emit("pi-desktop:menu", { command: "multi-fixture", label: "Multi", locations: ["menu", "sidebar", "composer", "sidebar"] });
+      pi.events.emit("pi-desktop:menu", { command: "multi-fixture", label: "Multi", locations: ["menu", "sidebar", "composer", "header", "footer", "right-sidebar"] });
       pi.events.emit("pi-desktop:menu", { command: "multi-fixture", label: "Invalid", location: "header", locations: ["footer"], replace: true });
       pi.events.emit("pi-desktop:widget", { id: "context", lines: ["Context"], location: "composer" });
     } });
     pi.registerCommand("update-multi", { handler: async () => {
-      pi.events.emit("pi-desktop:menu", { command: "multi-fixture", label: "Retry", locations: ["sidebar", "footer"], replace: true });
+      pi.events.emit("pi-desktop:menu", { command: "multi-fixture", label: "Retry", locations: ["sidebar", "footer", "right-sidebar", "sidebar"], replace: true });
       pi.events.emit("pi-desktop:widget", { id: "context", lines: ["Moved"], location: "sidebar" });
     } });
     pi.registerCommand("remove-multi", { handler: async () => {
@@ -410,6 +413,9 @@ it("supports multiple locations, explicit replacement, removal and widget moves 
   expect(multi(first)).toEqual([
     { command: "multi-fixture", label: "Multi", location: "sidebar", enabled: true },
     { command: "multi-fixture", label: "Multi", location: "composer", enabled: true },
+    { command: "multi-fixture", label: "Multi", location: "header", enabled: true },
+    { command: "multi-fixture", label: "Multi", location: "footer", enabled: true },
+    { command: "multi-fixture", label: "Multi", location: "right-sidebar", enabled: true },
   ]);
   expect(first.widgets).toContainEqual({ id: "context", title: "context", lines: ["Context"], location: "composer" });
   expect(menu().filter(item => item.label === "Multi")).toHaveLength(1);
@@ -422,6 +428,7 @@ it("supports multiple locations, explicit replacement, removal and widget moves 
   expect(multi(updated)).toEqual([
     { command: "multi-fixture", label: "Retry", location: "sidebar", enabled: true },
     { command: "multi-fixture", label: "Retry", location: "footer", enabled: true },
+    { command: "multi-fixture", label: "Retry", location: "right-sidebar", enabled: true },
   ]);
   expect(updated.widgets).toContainEqual({ id: "context", title: "context", lines: ["Moved"], location: "sidebar" });
   expect(menu().some(item => item.label === "Multi" || item.label === "Retry")).toBe(false);
@@ -429,7 +436,7 @@ it("supports multiple locations, explicit replacement, removal and widget moves 
   await call("runExtensionAction", { threadId: a, revision: first.revision, command: "multi-fixture", location: "sidebar" });
   await call("runExtensionAction", { threadId: a, revision: updated.revision, command: "multi-fixture", location: "composer" });
   expect((await call("getThread", a) as { metadata: { title: string } }).metadata.title).not.toBe("Multi fixture executed");
-  await call("runExtensionAction", { threadId: a, revision: updated.revision, command: "multi-fixture", location: "footer" });
+  await call("runExtensionAction", { threadId: a, revision: updated.revision, command: "multi-fixture", location: "right-sidebar" });
   expect((await call("getThread", a) as { metadata: { title: string } }).metadata.title).toBe("Multi fixture executed");
   await call("renameThread", a, "After execution");
   await invoke("remove-multi");
@@ -461,7 +468,8 @@ it("scopes prompt templates and widget command buttons to the selected live sess
   expect(first.items.some(item => item.command === "widget-fixture")).toBe(false);
   const request = { threadId: a, revision: first.revision, command: "widget-fixture", location: "composer", widgetId: "dashboard" };
   expect(() => call("runExtensionAction", { ...request, widgetId: "bad id" })).toThrow();
-  expect(() => call("runExtensionAction", { ...request, location: "header" })).toThrow();
+  expect(() => call("runExtensionAction", { ...request, location: "menu" })).toThrow();
+  await call("runExtensionAction", { ...request, location: "header" });
   await call("runExtensionAction", { ...request, widgetId: "unknown" });
   await call("runExtensionAction", { ...request, command: "menu-fixture" });
   await call("runExtensionAction", { threadId: a, revision: first.revision, command: request.command, location: "composer" });
@@ -483,6 +491,17 @@ it("scopes prompt templates and widget command buttons to the selected live sess
   await call("runExtensionAction", { ...request, revision: updated.revision });
   await call("runExtensionAction", { ...request, location: "sidebar" });
   expect(await title()).toBe("After widget execution");
+  for (const [location, line] of [["header", "Header"], ["footer", "Footer"], ["right-sidebar", "Right"]] as const) {
+    await invoke("move-dashboard-" + location);
+    const moved = select(a);
+    expect(moved.widgets).toContainEqual({ id: "dashboard", title: "dashboard", lines: [line], location,
+      actions: [{ label: "Run", command: "widget-fixture", enabled: true }] });
+    await call("runExtensionAction", { ...request, revision: moved.revision, location: "sidebar" });
+    expect(await title()).toBe("After widget execution");
+    await call("runExtensionAction", { ...request, revision: moved.revision, location });
+    expect(await title()).toBe("Widget fixture executed");
+    await call("renameThread", a, "After widget execution");
+  }
   await invoke("remove-dashboard");
   const removed = select(a);
   expect(removed.prompts).toEqual([]);

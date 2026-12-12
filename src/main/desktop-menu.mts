@@ -1,9 +1,9 @@
 import type { MenuItemConstructorOptions } from "electron";
 import type { ExtensionFactory, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { z } from "zod";
-import type { DesktopActions, DesktopActionRequest, DesktopNotice, DesktopWidget, WidgetAction } from "../shared/desktop-actions.js";
+import { actionLocations, type DesktopActions, type DesktopActionRequest, type DesktopNotice, type DesktopWidget, type WidgetAction } from "../shared/desktop-actions.js";
 
-const location = z.enum(["menu", "sidebar", "composer", "header", "footer"]);
+const location = z.enum(["menu", ...actionLocations]);
 // Limit extensions to a small cross-platform namespace. Preserve common
 // editing, application and OS shortcuts, even if a role is not currently shown.
 const reservedKeys = new Set("ACFHIJNOPQRSVWXYZ");
@@ -13,7 +13,7 @@ const contribution = z.object({
   label: z.string().trim().min(1).max(120).regex(/^[^\x00-\x1f\x7f]+$/).nullable(),
   command: z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9_.:-]{0,127}$/),
   location: location.optional(),
-  locations: z.array(location).min(1).max(5).optional(),
+  locations: z.array(location).min(1).max(location.options.length).optional(),
   replace: z.boolean().optional(),
   accelerator: accelerator.optional(),
 }).strict().refine(value => !(value.location && value.locations)
@@ -25,7 +25,7 @@ const status = z.object({ id: displayId, text: plain(160).nullable() }).strict()
 const widget = z.object({
   id: displayId, title: plain(120).optional(),
   lines: z.array(plain(240)).min(1).max(12).nullable(),
-  location: z.enum(["sidebar", "composer"]).default("sidebar"),
+  location: z.enum(actionLocations).default("sidebar"),
   actions: z.array(z.object({ label: plain(120), command: displayId }).strict()).max(4)
     .refine(items => new Set(items.map(item => item.command)).size === items.length).optional(),
   collapsible: z.boolean().optional(),

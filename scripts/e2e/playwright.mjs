@@ -149,6 +149,7 @@ try {
       pi.registerCommand("widget-fixture", { handler: async () => pi.setSessionName("Widget fixture executed") });
       pi.registerCommand("sidebar-fixture", { handler: async () => pi.setSessionName("Sidebar fixture executed") });
       pi.registerCommand("composer-fixture", { handler: async () => pi.setSessionName("Composer fixture executed") });
+      pi.registerCommand("right-fixture", { handler: async () => pi.setSessionName("Right fixture executed") });
       pi.registerCommand("header-fixture", { handler: async () => {
         pi.events.emit("pi-desktop:status", { id: "git", text: "main · updated" });
         pi.events.emit("pi-desktop:widget", { id: "project", title: "Project status", lines: ["Build: successful"] });
@@ -156,12 +157,18 @@ try {
         pi.events.emit("pi-desktop:widget", { id: "context", title: "Context", lines: ["Context ready"], location: "composer",
           collapsible: true, actions: [{ label: "Widget action", command: "widget-fixture" }, { label: "Missing widget action", command: "missing" }] });
         pi.events.emit("pi-desktop:prompt", { id: "review", label: "Review changes", text: "Review the changes." });
+        pi.events.emit("pi-desktop:menu", { command: "right-fixture", label: "Right action", location: "right-sidebar" });
+        pi.events.emit("pi-desktop:widget", { id: "top", location: "header", lines: ["Header ready"], actions: [{ label: "Top action", command: "sidebar-fixture" }] });
+        pi.events.emit("pi-desktop:widget", { id: "bottom", location: "footer", lines: ["Footer ready"], actions: [{ label: "Bottom action", command: "composer-fixture" }] });
+        pi.events.emit("pi-desktop:widget", { id: "right", location: "right-sidebar", lines: ["Right ready"], actions: [{ label: "Right widget action", command: "widget-fixture" }] });
         pi.setSessionName("Header fixture executed");
       } });
       pi.registerCommand("footer-fixture", { handler: async () => {
         pi.events.emit("pi-desktop:status", { id: "git", text: null });
         pi.events.emit("pi-desktop:widget", { id: "project", lines: null });
         pi.events.emit("pi-desktop:widget", { id: "context", lines: null });
+        for (const id of ["top", "bottom", "right"]) pi.events.emit("pi-desktop:widget", { id, lines: null });
+        pi.events.emit("pi-desktop:menu", { command: "right-fixture", label: null });
         pi.events.emit("pi-desktop:prompt", { id: "review", text: null });
         pi.events.emit("pi-desktop:menu", { command: "sidebar-fixture", label: null });
         pi.setSessionName("Footer fixture executed");
@@ -439,10 +446,34 @@ try {
     await screenshot("07b-extension-actions");
     await page.getByLabel("Extension status", { exact: true }).getByText("main · ready", { exact: true }).waitFor({ timeout });
     await page.getByLabel("Sidebar widgets", { exact: true }).getByText("Build: pending", { exact: true }).waitFor({ timeout });
+    assert.equal(await page.getByRole("complementary", { name: "Right sidebar", exact: true }).count(), 0);
+    assert.equal(await page.getByLabel("Header widgets", { exact: true }).count(), 0);
+    assert.equal(await page.getByLabel("Footer widgets", { exact: true }).count(), 0);
     await page.getByLabel("Header extension actions", { exact: true }).selectOption("header-fixture", { timeout });
     await page.waitForFunction(async id => (await window.pi.client.getThread(id)).metadata.title === "Header fixture executed", thread.id);
     await page.getByLabel("Extension status", { exact: true }).getByText("main · updated", { exact: true }).waitFor({ timeout });
     await page.getByLabel("Sidebar widgets", { exact: true }).getByText("Build: successful", { exact: true }).waitFor({ timeout });
+    const right = page.getByRole("complementary", { name: "Right sidebar", exact: true });
+    const rightWidget = right.getByLabel("Right sidebar widgets", { exact: true });
+    const headerWidget = page.getByLabel("Header widgets", { exact: true });
+    const footerWidget = page.getByLabel("Footer widgets", { exact: true });
+    await rightWidget.getByText("Right ready", { exact: true }).waitFor({ timeout });
+    await headerWidget.getByText("Header ready", { exact: true }).waitFor({ timeout });
+    await footerWidget.getByText("Footer ready", { exact: true }).waitFor({ timeout });
+    await right.getByRole("button", { name: "Right action", exact: true }).click({ timeout });
+    await page.waitForFunction(async id => (await window.pi.client.getThread(id)).metadata.title === "Right fixture executed", thread.id);
+    await rightWidget.getByRole("button", { name: "Right widget action", exact: true }).click({ timeout });
+    await page.waitForFunction(async id => (await window.pi.client.getThread(id)).metadata.title === "Widget fixture executed", thread.id);
+    await headerWidget.getByRole("button", { name: "Top action", exact: true }).click({ timeout });
+    await page.waitForFunction(async id => (await window.pi.client.getThread(id)).metadata.title === "Sidebar fixture executed", thread.id);
+    await footerWidget.getByRole("button", { name: "Bottom action", exact: true }).click({ timeout });
+    await page.waitForFunction(async id => (await window.pi.client.getThread(id)).metadata.title === "Composer fixture executed", thread.id);
+    await screenshot("07e-symmetric-extension-surfaces");
+    await right.getByRole("button", { name: "Hide right sidebar", exact: true }).click({ timeout });
+    await rightWidget.waitFor({ state: "hidden", timeout });
+    await right.getByRole("button", { name: "Show right sidebar", exact: true }).click({ timeout });
+    await rightWidget.getByText("Right ready", { exact: true }).waitFor({ timeout });
+    await right.getByRole("button", { name: "Hide right sidebar", exact: true }).click({ timeout });
     const updatedAction = page.getByRole("button", { name: "Retry sidebar action", exact: true });
     await updatedAction.waitFor({ timeout });
     await page.getByLabel("Extension actions", { exact: true }).locator('option[value="sidebar-fixture"]').filter({ hasText: "Retry sidebar action" }).waitFor({ state: "attached", timeout });
@@ -482,6 +513,9 @@ try {
     await page.getByText("main · updated", { exact: true }).waitFor({ state: "hidden", timeout });
     await page.getByLabel("Sidebar widgets", { exact: true }).waitFor({ state: "hidden", timeout });
     await page.getByLabel("Composer widgets", { exact: true }).waitFor({ state: "hidden", timeout });
+    await right.waitFor({ state: "hidden", timeout });
+    await headerWidget.waitFor({ state: "hidden", timeout });
+    await footerWidget.waitFor({ state: "hidden", timeout });
     await prompts.waitFor({ state: "hidden", timeout });
     await updatedAction.waitFor({ state: "hidden", timeout });
     assert.equal(await page.getByLabel("Extension actions", { exact: true }).locator('option[value="sidebar-fixture"]').count(), 0);
@@ -494,6 +528,9 @@ try {
   assert.deepEqual(await page.evaluate(() => window.pi.client.listThreads()), []);
   assert.equal(await page.locator(".pi-desktop-footer").count(), 0);
   assert.equal(await page.getByLabel("Sidebar widgets", { exact: true }).count(), 0);
+  assert.equal(await page.getByLabel("Header widgets", { exact: true }).count(), 0);
+  assert.equal(await page.getByLabel("Footer widgets", { exact: true }).count(), 0);
+  assert.equal(await page.getByRole("complementary", { name: "Right sidebar", exact: true }).count(), 0);
   assert.equal(await page.getByLabel("Header extension actions", { exact: true }).count(), 0);
   assert.equal(await page.getByLabel("Prompt templates", { exact: true }).count(), 0);
   const denied = await page.evaluate(async id => {

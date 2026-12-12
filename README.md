@@ -92,8 +92,8 @@ as Windows, Linux and macOS binaries — without forking or patching pi-desktop.
 
 ## UI extendability
 
-Normal Pi extensions can contribute commands in five locations, native
-keyboard shortcuts, live status, interactive text widgets in two locations,
+Normal Pi extensions can contribute commands in six locations, native
+keyboard shortcuts, live status, interactive text widgets in five locations,
 prompt templates and notifications. No upstream UI patches are needed.
 
 <div align="center">
