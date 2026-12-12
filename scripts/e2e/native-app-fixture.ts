@@ -120,8 +120,8 @@ export default function(pi) {
           <fieldset><legend>Preferences</legend><label class="choice"><input id="auto-refresh" type="checkbox" checked>Automatic refresh</label>
           <div class="choices"><label class="choice"><input id="compact" type="radio" name="density" checked>Compact</label><label class="choice"><input id="comfortable" type="radio" name="density">Comfortable</label></div></fieldset>
           <label class="field">Invalid value<input id="invalid" aria-invalid="true" value="Check this value"></label>
-          <label class="field">Read-only example<input id="disabled" disabled value="Not available"></label>
-          <div class="field"><label for="scroll-preview">Activity preview</label><div class="scroll-preview" id="scroll-preview" tabindex="0"><div>Repository created</div><div>Configuration saved</div><div>Review complete</div><div>Ready to refresh</div></div></div>
+          <label class="field">Disabled example<input id="disabled" disabled value="Not available"></label>
+          <div class="field"><span>Activity preview</span><div class="scroll-preview" id="scroll-preview" role="region" aria-label="Activity preview" tabindex="0"><div>Repository created</div><div>Configuration saved</div><div>Review complete</div><div>Ready to refresh</div></div></div>
           <div class="actions"><button id="denied" disabled>Denied action</button><button id="refresh" data-variant="primary" disabled>Apply</button></div>
         </div><small id="status">Connecting</small><small>Count: <span id="count">42</span></small><small id="probe"></small><script>`);
     let total=42;
