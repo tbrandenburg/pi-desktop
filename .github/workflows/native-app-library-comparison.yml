@@ -1,0 +1,43 @@
+name: Native app library comparison
+
+# A disposable comparison branch only; no release or production dependency changes.
+on:
+  pull_request:
+    branches: [feat/native-app-contributions]
+  workflow_dispatch:
+
+jobs:
+  compare:
+    if: github.head_ref == 'experiment/native-app-libraries' || github.ref == 'refs/heads/experiment/native-app-libraries'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: '.nvmrc'
+          cache: npm
+      - run: npm ci
+      - run: make audit
+      - name: Pack unchanged native app baseline
+        run: npm run pack -- --publish never
+      - name: Resolve and bundle test-only candidates
+        run: node scripts/e2e/library-probe-prepare.mjs
+      - name: Compare libraries against the original packaged fixture
+        env:
+          PI_DESKTOP_LIBRARY_PROBE: '1'
+        run: |
+          command -v xvfb-run >/dev/null || { sudo apt-get update && sudo apt-get install -y xvfb xauth; }
+          xvfb-run -a --server-args="-screen 0 1440x1000x24" npm run test:e2e:native-apps
+      - name: Upload compatibility evidence
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: native-app-library-comparison-${{ github.run_id }}-${{ github.run_attempt }}
+          path: e2e-artifacts/
+          if-no-files-found: warn
+          retention-days: 30
