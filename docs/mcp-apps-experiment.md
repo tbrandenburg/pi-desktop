@@ -37,8 +37,11 @@ Rejected options: patching `@earendil-works/pi-coding-agent` or react-pi with `p
 ## Known limits
 
 - **Guest-initiated app tool calls bypass Pi's `tool_call` permission hooks.** They are mediated only by the host rules (same server, `app` visibility, announced `ui://` URI, Pi `hidden`/disabled fail-closed) and must be addressed upstream before any production use. Investigated: Pi's only public route through its tool pipeline is `ExtensionToolContext.executeTool()`, which exists solely inside a running tool's `execute()` and needs a parent tool call id plus an assistant message. A host cannot call it on behalf of a guest after the turn, so there is no public API to route a host-initiated call through hooks, permissions or project trust. Guest tool calls therefore stay a documented limit of this opt-in experiment.
+- **The bypass covers the whole server.** Under the default visibility `["model","app"]` a guest can call any model-visible tool of the same, non-hidden server, without Pi's hooks, permissions or approvals; it is not limited to tools linked to the app. This is why the feature is experimental and opt-in. Restricting guests to app-linked tools is not done: the specification does not define such a link beyond `visibility`.
+- Exposure (`hidden`, `enabled`) is read from the server config when the transport is created. The desktop blocks `/mcp`, and `mcp.json` is read at session start, so exposure cannot change in place; any change takes effect on a new session or reconnect.
+- Tool lists are staged page by page and replace the live visibility map only after the last page arrives; a failed or partial refresh keeps the previous map. Batched JSON-RPC from Pi is rejected.
 - Result binding fails closed (no app) for identical concurrent calls and for calls whose `tool_result` lacks `details.server`/`details.tool`. A stale unmatched entry (a call that never produced a `tool_result`) can make a later identical call ambiguous until the bounded buffer (32) evicts it; the effect is a missing app, never wrong data.
-- Guests see only fixed errors: `-32001 Tool not available`, `-32000 Request failed`, `-32602 Invalid tool name`. Detail is logged main-side without secrets.
+- Guests see only fixed errors: `-32001 Tool not available`, `-32000 Request failed`, `-32602 Invalid tool name`. Main-side logging is a fixed string plus the JSON-RPC error code, never server or HTTP error text.
 - Teardown semantics: a renderer reload or crash drops only frames; a session's links and calls are released only on Pi `session_shutdown`, thread deletion or app quit. A load in flight across a reload, drop or shutdown is discarded (frame generation guard).
 - Apps render for live turns in the running session. Reopened sessions show the stock tool card (captured results are in memory, at most 100 per session).
 - Host-initiated requests are capped at 8 pending per connection with a 30 s timeout; all are rejected when the connection closes.
@@ -58,6 +61,9 @@ Rejected options: patching `@earendil-works/pi-coding-agent` or react-pi with `p
 | Stale async load recreating frames after reload/drop | Low | Fixed | `host.test.mts` "load in flight ..." |
 | Stale toolCallId / foreign thread | Low | Verified | `host.test.mts` "released or dropped thread", "another thread's tool call id" |
 | Missing renderer-reload E2E | Low | Added | `scripts/e2e/mcp-apps.mjs` (reload section) |
+| Failed later `tools/list` page left a partial visibility map | Medium | Fixed (staged swap) | `transport.test.mts` "second tools/list page fails", "complete paginated refresh" |
+| Raw server error text in main logs | Medium | Fixed (fixed string + code) | `session.test.mts` "failing server" |
+| JSON-RPC batch skipped the guard | Low | Rejected | `transport.test.mts` "JSON-RPC batch" |
 | Apps only for live turns | Low | Remaining, by design | see limits |
 
 ## Upstream blockers before production
