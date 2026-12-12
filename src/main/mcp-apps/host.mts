@@ -1,9 +1,9 @@
 import type { ExtensionFactory, McpTransportFactory } from "@earendil-works/pi-coding-agent";
 import type { IpcMainInvokeEvent } from "electron";
 import { z } from "zod";
-import { MCP_APPS_FLAG, MCP_APPS_SCHEME } from "../../shared/mcp-apps.js";
+import { MCP_APPS_FLAG } from "../../shared/mcp-apps.js";
 import { AppError, FAILED } from "./types.mjs";
-import { createFrames } from "./frames.mjs";
+import { createFrames } from "../app-frames.mjs";
 import { createAppsSession, type AppsSession } from "./session.mjs";
 import { createAppsTransportFactory, loadDefaultTransport } from "./transport.mjs";
 
@@ -75,7 +75,6 @@ export function createAppsHost() {
       handle("release", z.object({ threadId: id, url: z.string().max(256) }).strict(),
         input => frames.release(input.threadId, input.url));
     },
-    scheme: MCP_APPS_SCHEME,
   };
 }
 export type AppsHost = ReturnType<typeof createAppsHost>;

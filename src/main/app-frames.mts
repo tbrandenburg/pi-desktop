@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { MCP_APPS_SCHEME } from "../../shared/mcp-apps.js";
+import { APP_SCHEME } from "../shared/native-apps.js";
 
 // Opaque origin, no network, no nested frames or navigation. Resource-declared CSP domains are ignored.
 export const FRAME_CSP = "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; media-src data:; font-src data:; connect-src 'none'; frame-src 'none'; base-uri 'none'; object-src 'none'; form-action 'none'; sandbox allow-scripts";
@@ -11,14 +11,14 @@ export function createFrames() {
   const tokenOf = (url: string) => {
     try {
       const parsed = new URL(url);
-      return parsed.protocol === MCP_APPS_SCHEME + ":" && parsed.pathname === "/" ? parsed.hostname : undefined;
+      return parsed.protocol === APP_SCHEME + ":" && parsed.pathname === "/" ? parsed.hostname : undefined;
     } catch { return undefined; }
   };
   return {
     add(threadId: string, html: string) {
       const token = randomUUID();
       frames.set(token, { threadId, html });
-      return `${MCP_APPS_SCHEME}://${token}/`;
+      return `${APP_SCHEME}://${token}/`;
     },
     release(threadId: string, url: string) {
       const token = tokenOf(url);
@@ -29,6 +29,11 @@ export function createFrames() {
     dropThread(threadId: string) {
       generation++;
       for (const [token, frame] of frames) if (frame.threadId === threadId) frames.delete(token);
+    },
+    /** A navigated guest document has lost its lease, whichever thread loaded it. */
+    revoke(url: string) {
+      const token = tokenOf(url);
+      if (token && frames.delete(token)) generation++;
     },
     clear: () => { generation++; frames.clear(); },
     size: () => frames.size,

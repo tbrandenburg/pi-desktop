@@ -125,8 +125,7 @@ Today, restart pi-desktop to load new or changed extension files. Native
 in-session resource reload is tracked in [#357](https://github.com/tbrandenburg/pi-desktop/issues/357)
 and depends on [upstream adapter support](https://github.com/assistant-ui/assistant-ui/issues/11302).
 Reload would activate normal extensions through the existing lifecycle; it
-would not expand the graphical component vocabulary. Arbitrary React/HTML
-widgets, charts and custom forms are not supported by this contribution API.
+would not expand the graphical component vocabulary. Arbitrary React/HTML is not supported by the text-widget contribution API. Native extensions may instead contribute an isolated app (below).
 Consider established rich-UI standards such as MCP Apps separately when a
 concrete requirement justifies them; do not extend Live UI into a custom UI
 language.
@@ -222,9 +221,38 @@ selected live session. They are not queued or replayed, and have no actions.
 
 These are desktop-specific events, not overrides of native Pi TUI APIs.
 They are harmless in the Pi CLI. No custom HTML, JavaScript, React components
-or terminal widget factories are transported to the renderer.
+or terminal widget factories are injected into the main renderer. Native apps
+(below) run in a separate sandbox.
 
 Install extensions through Pi as usual and restart pi-desktop to load changes.
 Project-local extensions remain subject to Pi project trust. No desktop-specific
 loader or additional permissions are provided. The official build ships no
 user extensions.
+
+## Native app contributions
+
+A trusted native Pi extension can provide a self-contained HTML document (including CSS and JavaScript) in the right sidebar. The first increment supports one app per live session, replacing the same ID or removing it with `{ id, html: null }`. A different ID is ignored until the existing app is removed. Use Pi's normal extension discovery and restart to activate new files; no custom loader, separate MCP server or change to Live UI.
+
+```ts
+pi.on("session_start", () => {
+  pi.events.emit("pi-desktop:app", {
+    id: "overview",
+    title: "Overview",
+    location: "right-sidebar",
+    html: "<!doctype html><h2>Overview</h2>",
+    tools: {
+      refresh: async () => ({ content: [{ type: "text", text: "Ready" }] }),
+    },
+  });
+});
+```
+
+The view may work entirely locally or use the official [MCP Apps (SEP-1865) SDK](https://github.com/modelcontextprotocol/ext-apps) (`@modelcontextprotocol/ext-apps`, `AppBridge` without an MCP client). The desktop exposes only this view-to-host subset: `ui/initialize`, `ui/notifications/initialized`, `ping`, `ui/notifications/size-changed`, and `tools/call` after initialization when local handlers are present. This is not a complete MCP deployment; the local contribution and handler dispatch are desktop-specific. No arbitrary Pi tools, model-context updates, links or resource reads. Results are limited to MCP text content, optional JSON structuredContent and optional isError. Extensions validate their own handler arguments and decide whether an operation needs confirmation. Handlers execute with native extension OS permissions; they are not routed through Pi's tool pipeline. Only explicitly contributed functions are callable while their session is selected and idle. An idle check is not a lock against later agent activity.
+
+Limits: one app, 256 Ki characters HTML, up to four named handlers, 16 Ki characters JSON arguments, 64 Ki characters result, one outstanding handler per contribution. The guest runs in an opaque sandbox with inline JS/CSS only, no network/Node/preload access, no nested frames, forms or popups. The app frame is released on collapse, replacement/removal, thread switch/delete, shutdown and renderer reload/crash. A handler already executing cannot be forcibly cancelled; its late reply is discarded after release. The app descriptor contains no HTML or handlers. Contributions are ephemeral and are not replayed from transcripts. No app is bundled in the official distribution. The existing text-widget APIs and Live UI remain unchanged.
+
+For interactive views, bundle the SDK's `App` into a self-contained HTML document at build time (no runtime CDN). The host uses the SDK's protocol implementation, a small opaque-origin frame transport that validates messages without logging payloads, and Zod's jitless mode to preserve the strict renderer CSP. See [comparison PR #361](https://github.com/tbrandenburg/pi-desktop/pull/361) for the actual packaged experiment; generative-frame was blocked by the inherited `srcdoc` CSP.
+
+The native app renderer and SDK are lazy-loaded only when an app is shown. A guest cannot navigate to a new document (including reloading itself); a document-navigation attempt revokes its lease before outstanding results can return. Collapse and reopen the sidebar to obtain a fresh lease. Same-document anchor navigation does not revoke the lease. Rapid remounts use the newest eligible open request; late release of an older lease cannot revoke a newer one. This does not cancel native code already executing.
+
+The sandbox, AppBridge host, frame transport and document scheme are shared with the experimental inline MCP Apps ([experiment](mcp-apps-experiment.md)), but each kind has its own lease store and authorization: a native app can never call MCP tools and an MCP app can never call native handlers. Native apps keep working when the experimental flag is off.

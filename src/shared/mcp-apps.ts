@@ -1,3 +1,4 @@
+import { APP_DENIED } from "./native-apps.js";
 /** Narrow renderer bridge for the experimental MCP Apps host. Absent unless the flag is set. */
 export interface McpAppDescriptor { resourceUri: string }
 
@@ -17,5 +18,4 @@ export interface McpAppsBridge {
 
 export const MCP_APPS_ARGUMENT = "--pi-desktop-experimental-mcp-apps";
 export const MCP_APPS_FLAG = "PI_DESKTOP_EXPERIMENTAL_MCP_APPS";
-export const MCP_APPS_SCHEME = "pi-mcp-app";
-export const MCP_APP_DENIED = "Tool is not available to apps of this server";
+export const MCP_APP_DENIED = APP_DENIED + " to apps of this server";

@@ -38,7 +38,12 @@ const mainFetch = url => app.evaluate(async ({ net }, target) => {
   const response = await net.fetch(target).catch(error => ({ status: 0, headers: new Headers(), error: String(error) }));
   return { status: response.status, csp: response.headers.get("content-security-policy") };
 }, url);
-const guestFrame = () => page.frames().find(frame => frame.url().startsWith("pi-mcp-app://"));
+const guestFrame = () => page.frames().find(frame => frame.url().startsWith("pi-desktop-app://"));
+const released = async url => {
+  for (const deadline = Date.now() + 10000; Date.now() < deadline; await new Promise(done => setTimeout(done, 50)))
+    if ((await mainFetch(url)).status === 404) return;
+  assert.fail("Frame lease not released");
+};
 const rejects = (promise, pattern) => promise.then(() => assert.fail("Expected rejection " + pattern), error => assert.match(String(error), pattern));
 async function openConversation(text) {
   // Untitled threads share a label, so find the conversation by its user message.
@@ -77,7 +82,7 @@ try {
   await prompt("E2E_MCP_APP", "MCP app no verified.");
   assert.equal(await page.locator('[data-slot="mcp-app-frame"]').count(), 0);
   assert.equal(await page.getByText("1 tool call").count(), 1);
-  assert.equal((await mainFetch("pi-mcp-app://off/")).status, 0, "Scheme must not be registered when the flag is off");
+  assert.equal((await mainFetch("pi-desktop-app://off/")).status, 404, "Flag off: the shared scheme serves no MCP frame");
   await close();
 
   // Feature on.
@@ -102,12 +107,6 @@ try {
   assert.equal(await guest.locator("#probe").innerText(), "pi=undefined;require=undefined;process=undefined;origin=null;parent=blocked");
   await shot("interaction");
 
-  // Guest navigation is blocked by the renderer's frame-src.
-  await page.evaluate(() => { window.__violations = []; document.addEventListener("securitypolicyviolation", e => window.__violations.push(e.violatedDirective)); });
-  await guest.evaluate(() => { location.href = "https://example.invalid/"; });
-  await page.waitForFunction(() => window.__violations.length > 0, undefined, { timeout });
-  assert(page.frames().every(frame => !frame.url().includes("example.invalid")), "Guest must not reach another origin");
-
   // Narrow bridge: unauthorized, cross-thread and malformed requests are rejected with explicit errors.
   const [thread] = await page.evaluate(() => window.pi.client.listThreads());
   const callId = await page.evaluate(async id => {
@@ -131,7 +130,12 @@ try {
   assert.equal(served.status, 200);
   assert.match(served.csp, /sandbox allow-scripts/);
   assert.match(served.csp, /connect-src 'none'/);
-  assert.match(await page.locator('meta[http-equiv="Content-Security-Policy"]').getAttribute("content"), /frame-src pi-mcp-app:;/);
+  assert.match(await page.locator('meta[http-equiv="Content-Security-Policy"]').getAttribute("content"), /frame-src pi-desktop-app:;/);
+  // Guest self-navigation is denied by the host and revokes the document's lease.
+  await guest.evaluate(() => { location.href = "https://example.invalid/"; });
+  await released(url);
+  assert(page.frames().every(frame => !frame.url().includes("example.invalid")), "Guest must not reach another origin");
+
   await page.getByRole("button", { name: "New Thread" }).click();
   await iframe.waitFor({ state: "detached", timeout });
   assert.equal((await mainFetch(url)).status, 404, "Main must drop the frame when the thread is left");
@@ -153,7 +157,7 @@ try {
   await openConversation("E2E_MCP_APP");
   await prompt("E2E_MCP_APP_HIDDEN", "Hidden tool blocked.");
   assert.equal((await mainFetch(beforeReload)).status, 404, "Stale state must not be recreated");
-  const frames = () => page.frames().filter(frame => frame.url().startsWith("pi-mcp-app://"));
+  const frames = () => page.frames().filter(frame => frame.url().startsWith("pi-desktop-app://"));
   const before = frames().length;
   await prompt("E2E_MCP_APP again", "MCP app yes verified.");
   await page.waitForFunction(count => document.querySelectorAll('[data-slot="mcp-app-frame"]').length > count, before, { timeout });

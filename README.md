@@ -97,7 +97,9 @@ as Windows, Linux and macOS binaries — without forking or patching pi-desktop.
   to render MCP Apps (`_meta.ui.resourceUri`, `ui://` resources) inline for
   Pi's MCP tools. Live turns only, HTML apps only, no network access for the
   app, never enabled in official builds by default and not for production use.
-  See [MCP Apps experiment](docs/mcp-apps-experiment.md).
+  Shares the sandboxed AppBridge renderer with native sidebar apps but keeps its
+  own authorization (guest tool calls bypass Pi's permission hooks; see the
+  limits). See [MCP Apps experiment](docs/mcp-apps-experiment.md).
 
 ## UI extendability
 
@@ -181,7 +183,8 @@ The demo does not execute the Pi agent or change a real desktop.*
 
 Normal Pi extensions can contribute commands in six locations, native
 keyboard shortcuts, live status, interactive text widgets in five locations,
-prompt templates and notifications. No upstream UI patches are needed.
+prompt templates, notifications and isolated HTML apps in the right sidebar.
+Local apps may use the MCP Apps view-to-host protocol with explicit extension handlers, without an MCP server. No upstream UI patches are needed.
 
 <div align="center">
 

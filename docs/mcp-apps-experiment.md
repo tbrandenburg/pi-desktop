@@ -2,7 +2,7 @@
 
 Status: experimental, off by default, not for production releases. Tracks issue #352.
 
-Enable with `PI_DESKTOP_EXPERIMENTAL_MCP_APPS=1` (exact value `1`). With the flag unset nothing below is active: no capability negotiation, no custom scheme, no IPC handlers, no preload `mcpApps` object, no renderer glue. The renderer CSP carries one inert `frame-src pi-mcp-app:` entry because a `<meta>` CSP is static.
+Enable with `PI_DESKTOP_EXPERIMENTAL_MCP_APPS=1` (exact value `1`). With the flag unset nothing below is active: no capability negotiation, no MCP IPC handlers, no preload `mcpApps` object, no renderer glue. The renderer CSP carries the shared `frame-src pi-desktop-app:` entry, which native apps also need.
 
 ## Design
 
@@ -20,16 +20,31 @@ No Pi, assistant-ui or react-pi dependency is patched. Everything uses public AP
 
 The Pi default transport factory is not exported. `loadDefaultTransport` imports `dist/extensions/mcp/runtime.js` by file URL relative to the resolved package entry. This is fragile by design and fails closed: if it cannot load, the session uses the stock MCP extension and logs a warning.
 
+## Shared infrastructure with native apps
+
+Three independent mechanisms exist: Live UI, native Pi extension apps (sidebar, local handlers, [extensions](extensions.md)) and these experimental inline MCP Apps. The last two share only rendering, sandbox and protocol code; authorization and resource acquisition stay separate.
+
+| Shared (one implementation) | Distinct per mechanism |
+| --- | --- |
+| Official `AppBridge` host (pinned `@modelcontextprotocol/ext-apps`, no second MCP SDK or hand-written host) in `src/renderer/app-guest.ts` | Resource source: extension-contributed HTML vs. `ui://` resource read over Pi's MCP connection |
+| Source/origin-checked, bounded, nonlogging opaque-origin frame transport and sanitized guest errors (`app-frame-transport.ts`) | Authorization: explicit local handlers + one mounted lease vs. server/visibility/exposure rules per tool call |
+| `GuestFrame` component (sandboxed iframe, listen-before-load, lifecycle), lazy-loaded with the AppBridge chunk | Lifecycle keys: sidebar version vs. thread + tool call |
+| `createFrames()` document store, CSP and the `pi-desktop-app` scheme, one `protocol.handle` and one navigation guard | IPC surface: `pi:openNativeApp`... vs. flag-gated `pi:mcpApps:*` |
+
+Two separate `createFrames()` instances back the one scheme. A token minted by one is unknown to the other, `release` and `revoke` only touch their own store, and native calls require the exact mounted lease while MCP calls resolve through `threadId` + `toolCallId`; an MCP frame can therefore never reach a native handler and vice versa (unit tests plus `npm run test:e2e:coexistence`). A guest that navigates itself now loses its lease in both mechanisms.
+
+Consolidation removed: the hand-written SEP-1865 host, the separate `pi-mcp-app` scheme and its privileged registration, a duplicate frame store and CSP, and the duplicate renderer CSP entry.
+
 ## Why not `McpAppRenderer`
 
-assistant-ui's `McpAppRenderer` renders through `safe-content-frame`, which loads a shim from `https://<hash>.scf.auiusercontent.com/...` and requires the embedding page origin to be `http(s)://` (the shim rejects other parent origins with "Invalid trusted origin"). pi-desktop loads the renderer from `file://` (origin `null`) and works offline, and `SandboxHost` is not exported from the package root. Using it would need an http(s) renderer origin plus network access to a third-party host, and would change the app's trust model. The host glue instead implements the minimal SEP-1865 host (`ui/initialize`, `ui/notifications/initialized`, `tools/call`, `ping`, `ui/notifications/size-changed`, tool-input and tool-result notifications). `getMcpAppFromToolPart`/`McpAppRenderer` should be adopted once upstream supports a non-network sandbox origin and react-pi projects `mcp.app` onto tool parts.
+assistant-ui's `McpAppRenderer` renders through `safe-content-frame`, which loads a shim from `https://<hash>.scf.auiusercontent.com/...` and requires the embedding page origin to be `http(s)://`. pi-desktop loads the renderer from `file://` (origin `null`) and works offline, so it cannot be used without changing the trust model. Both app kinds use `AppBridge` with the desktop frame transport instead. `getMcpAppFromToolPart`/`McpAppRenderer` should be adopted once upstream supports a non-network sandbox origin and react-pi projects `mcp.app`.
 
 Rejected options: patching `@earendil-works/pi-coding-agent` or react-pi with `patch-package` (new postinstall, breaks the lockstep and `npm ci` guard intent), a parallel MCP client (second credential and connection path), vendoring the remote shim and intercepting `https` in Electron (changes renderer origin and `assertSender`).
 
 ## Security model
 
-- Guest frame: `<iframe sandbox="allow-scripts">` (opaque origin, no same-origin, no popups, forms, modals, top navigation) with a document served by main from `pi-mcp-app://<random-token>/`. The response carries `Content-Security-Policy: default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; media-src data:; font-src data:; connect-src 'none'; frame-src 'none'; base-uri 'none'; object-src 'none'; form-action 'none'; sandbox allow-scripts`. Resource-declared CSP domains and permissions are ignored. The guest has no Node, preload or `window.pi`.
-- Renderer CSP gains only `frame-src pi-mcp-app:`; guest self-navigation to other origins is a CSP violation. Window-open, navigation and permission denial are unchanged.
+- Guest frame: `<iframe sandbox="allow-scripts">` (opaque origin, no same-origin, no popups, forms, modals, top navigation) with a document served by main from `pi-desktop-app://<random-token>/`. The response carries `Content-Security-Policy: default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; media-src data:; font-src data:; connect-src 'none'; frame-src 'none'; base-uri 'none'; object-src 'none'; form-action 'none'; sandbox allow-scripts`. Resource-declared CSP domains and permissions are ignored. The guest has no Node, preload or `window.pi`.
+- Renderer CSP allows only `frame-src pi-desktop-app:`; a guest navigation is denied by the host and revokes its lease. Window-open, navigation and permission denial are unchanged.
 - Bridge: four named preload methods (`describe`, `loadResource`, `callTool`, `release`) over `pi:mcpApps:*` channels. Each handler runs `assertSender`, strict zod validation and `owned(threadId)` before anything else. The server is derived from the tool call, never taken from the request. Only the `ui://` URI announced by that tool, with MIME `text/html;profile=mcp-app`, can be read. Only tools whose `_meta.ui.visibility` array explicitly lists `app` can be called. `_meta` is stripped from results sent to the guest; structured content reaches only the guest through the host.
 - Teardown: frame unmount releases its token; leaving a thread, deleting a thread, Pi `session_shutdown`, renderer reload or crash, and app quit clear main-side state.
 - Model context: `_meta`, `structuredContent` and `ui://` data never enter model requests; the packaged E2E asserts this on the provider request body.
@@ -56,7 +71,7 @@ Rejected options: patching `@earendil-works/pi-coding-agent` or react-pi with `p
 | Guest calls skip Pi `tool_call` hooks / hidden exposure | Medium | Hidden/disabled fail closed; hooks bypass documented, upstream blocker | `session.test.mts` "hidden or disabled tool", `transport.test.mts` "Pi exposure config" |
 | Result correlation could swap identical concurrent calls | Medium | Fail closed | `session.test.mts` "identical concurrent calls", "out-of-order completions", "stale unmatched results" |
 | Unbounded own requests / stale pending | Medium | Capped, rejected on close | `transport.test.mts` "too many concurrent host requests" |
-| Guest saw verbatim errors | Low | Fixed | `mcp-apps-guest.test.ts`, `session.test.mts` "failing server" |
+| Guest saw verbatim errors | Low | Fixed | `app-guest.test.ts`, `session.test.mts` "failing server" |
 | Collision-hashed names not matched by visibility blocking | Low | Fixed by moving enforcement to the MCP wire | `transport.test.mts` "Pi-originated call to an app-only tool"; E2E `E2E_MCP_APP_HIDDEN` |
 | Stale async load recreating frames after reload/drop | Low | Fixed | `host.test.mts` "load in flight ..." |
 | Stale toolCallId / foreign thread | Low | Verified | `host.test.mts` "released or dropped thread", "another thread's tool call id" |
@@ -69,6 +84,10 @@ Rejected options: patching `@earendil-works/pi-coding-agent` or react-pi with `p
 | `hiddenIn` could drift from Pi's exposure resolution | Low | Pinned: parity test against the pinned Pi's own `getMcpToolExposure` (fails on drift after a Pi bump) | `transport.test.mts` "Pi's own exposure resolution" |
 | Pi declares `direct` app-only tools to the model; apps for live turns only | Low | Remaining; need Pi/react-pi changes (see blockers) | limits |
 
+## Temporary workarounds vs. supported infrastructure
+
+Supported (shared with native apps): AppBridge, frame transport, scheme/CSP/lease store, lazy renderer chunk, preload/IPC validation. Temporary integration code that exists only because Pi or assistant-ui lack API: the transport wrapper (capability, `_meta` capture, visibility), argument-based result correlation, `loadDefaultTransport` (Pi file-path import), the `hiddenIn` mirror with its parity test, and the ToolFallback/ToolGroup overrides. Delete these as upstream gains the capabilities below.
+
 ## Upstream blockers before production
 
 - Pi: expose MCP `_meta` and a host capability option on its MCP client; route host-initiated MCP tool calls through the tool pipeline (hooks, permissions, project trust, exposure); honor `_meta.ui.visibility` natively; export the default transport factory; carry Pi's `toolCallId` (or the JSON-RPC id) on MCP results so hosts need no argument-based correlation.
@@ -79,4 +98,6 @@ Until then this stays an opt-in experiment, not production-ready.
 
 ## Tests
 
-Unit tests co-located under `src/main/mcp-apps`, `src/renderer/mcp-apps-guest.test.ts`, `src/preload/index.test.mts`. Packaged E2E: `npm run test:e2e:mcp-apps` (after `npm run pack`; same Xvfb requirements as [packaged E2E](packaged-e2e.md)). It covers flag-off behavior, inline render, interaction, negative guest probe, unauthorized and cross-thread/cross-workspace bridge calls, fallback on a failing app, a renderer reload (frames gone, app-only tool still blocked for the model, a new app still works), and teardown on thread switch and deletion.
+Unit tests co-located under `src/main/mcp-apps`, `src/main/app-frames.test.mts`, `src/renderer/app-guest.test.ts`, `src/preload/index.test.mts`. Packaged E2E: `npm run test:e2e:mcp-apps` (after `npm run pack`; same Xvfb requirements as [packaged E2E](packaged-e2e.md)). It covers flag-off behavior, inline render, interaction, negative guest probe, unauthorized and cross-thread/cross-workspace bridge calls, fallback on a failing app, a renderer reload (frames gone, app-only tool still blocked for the model, a new app still works), and teardown on thread switch and deletion.
+
+`npm run test:e2e:coexistence` runs both mechanisms in one live session: no graphical chunk loads on a clean desktop even with the flag on; both frame leases survive each other's interactions and releases; native guests and IPC cannot reach MCP tools and vice versa; streaming leaves both frames mounted; a second thread inherits nothing; a renderer reload revokes and then recovers both; thread deletion tears both down. See [packaged E2E](packaged-e2e.md).

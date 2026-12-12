@@ -43,7 +43,10 @@ export async function startFixture() {
         if (!res.destroyed) res.end("data: [DONE]\n\n");
       };
       chunk({ role: "assistant", content: "" });
-      if (demo) {
+      if (content.includes("E2E_NATIVE_APP")) {
+        chunk({ content: "Native app verified." });
+        finish();
+      } else if (demo) {
         chunk({ content: "Here's a simple example using Python's built-in `json` module:\n\n```python\nimport json\n\nwith open(\"config.json\", encoding=\"utf-8\") as file:\n    config = json.load(file)\n\nprint(config)\n```\n\n**How it works**\n\n- `open()` reads the file using UTF-8 encoding.\n- `json.load()` converts JSON into Python objects.\n- The `with` block closes the file automatically.\n\nNo third-party packages are needed." });
         finish();
       } else if (content.includes("E2E_EXTENSION_PROVIDER")) {
