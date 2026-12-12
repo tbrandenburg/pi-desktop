@@ -144,6 +144,45 @@ try {
   if (!live) {
     fixture = await startFixture();
     await mkdir(join(dirs.agent, "extensions"));
+    await writeFile(join(dirs.agent, "extensions", "menu-fixture.ts"), `export default function(pi) {
+      pi.registerCommand("menu-fixture", { handler: async () => pi.setSessionName("Menu fixture executed") });
+      pi.registerCommand("widget-fixture", { handler: async () => pi.setSessionName("Widget fixture executed") });
+      pi.registerCommand("sidebar-fixture", { handler: async () => pi.setSessionName("Sidebar fixture executed") });
+      pi.registerCommand("composer-fixture", { handler: async () => pi.setSessionName("Composer fixture executed") });
+      pi.registerCommand("right-fixture", { handler: async () => pi.setSessionName("Right fixture executed") });
+      pi.registerCommand("header-fixture", { handler: async () => {
+        pi.events.emit("pi-desktop:status", { id: "git", text: "main · updated" });
+        pi.events.emit("pi-desktop:widget", { id: "project", title: "Project status", lines: ["Build: successful"] });
+        pi.events.emit("pi-desktop:menu", { command: "sidebar-fixture", label: "Retry sidebar action", locations: ["menu", "sidebar", "composer"], replace: true });
+        pi.events.emit("pi-desktop:widget", { id: "context", title: "Context", lines: ["Context ready"], location: "composer",
+          collapsible: true, actions: [{ label: "Widget action", command: "widget-fixture" }, { label: "Missing widget action", command: "missing" }] });
+        pi.events.emit("pi-desktop:prompt", { id: "review", label: "Review changes", text: "Review the changes." });
+        pi.events.emit("pi-desktop:menu", { command: "right-fixture", label: "Right action", location: "right-sidebar" });
+        pi.events.emit("pi-desktop:widget", { id: "top", location: "header", lines: ["Header ready"], actions: [{ label: "Top action", command: "sidebar-fixture" }] });
+        pi.events.emit("pi-desktop:widget", { id: "bottom", location: "footer", lines: ["Footer ready"], actions: [{ label: "Bottom action", command: "composer-fixture" }] });
+        pi.events.emit("pi-desktop:widget", { id: "right", location: "right-sidebar", lines: ["Right ready"], actions: [{ label: "Right widget action", command: "widget-fixture" }] });
+        pi.setSessionName("Header fixture executed");
+      } });
+      pi.registerCommand("footer-fixture", { handler: async () => {
+        pi.events.emit("pi-desktop:status", { id: "git", text: null });
+        pi.events.emit("pi-desktop:widget", { id: "project", lines: null });
+        pi.events.emit("pi-desktop:widget", { id: "context", lines: null });
+        for (const id of ["top", "bottom", "right"]) pi.events.emit("pi-desktop:widget", { id, lines: null });
+        pi.events.emit("pi-desktop:menu", { command: "right-fixture", label: null });
+        pi.events.emit("pi-desktop:prompt", { id: "review", text: null });
+        pi.events.emit("pi-desktop:menu", { command: "sidebar-fixture", label: null });
+        pi.setSessionName("Footer fixture executed");
+      } });
+      pi.on("session_start", () => {
+        pi.events.emit("pi-desktop:menu", { label: "Test action", command: "menu-fixture", accelerator: "CmdOrCtrl+Shift+T" });
+        pi.events.emit("pi-desktop:menu", { label: "Sidebar action", command: "sidebar-fixture", location: "sidebar" });
+        pi.events.emit("pi-desktop:menu", { label: "Composer action", command: "composer-fixture", location: "composer" });
+        pi.events.emit("pi-desktop:menu", { label: "Header action", command: "header-fixture", location: "header" });
+        pi.events.emit("pi-desktop:menu", { label: "Footer action", command: "footer-fixture", location: "footer" });
+        pi.events.emit("pi-desktop:status", { id: "git", text: "main · ready" });
+        pi.events.emit("pi-desktop:widget", { id: "project", title: "Project status", lines: ["Build: pending"] });
+      });
+    }`);
     await copyFile(fileURLToPath(new URL("./proof-confirm.ts", import.meta.url)), join(dirs.agent, "extensions", "proof-confirm.ts"));
     await mkdir(join(dirs.agent, "prompts"));
     await mkdir(join(dirs.agent, "skills", "proof-skill"), { recursive: true });
@@ -188,6 +227,7 @@ try {
   await launch(dirs.workspace);
   if (!live) {
     await expectAppearance("system");
+    assert.equal(await app.evaluate(({ Menu }) => Menu.getApplicationMenu().items.some(i => i.label === "Extensions")), false);
     await chooseAppearance("Light");
     await screenshot("appearance-light");
     await chooseAppearance("Dark");
@@ -338,9 +378,9 @@ try {
       ["E2E_DENY", "Deny", "Denial recorded."], ["E2E_APPROVE", "Allow", "Approval recorded."],
     ]) {
       await send(prompt);
-      const approval = page.locator('[data-slot="tool-fallback-approval"]');
-      await approval.waitFor({ timeout });
-      assert.match(await approval.innerText(), /Allow fixture tool/);
+      // The approval shell can mount before the asynchronous host request is projected.
+      const approval = page.locator('[data-slot="tool-fallback-approval"]').filter({ hasText: /Allow fixture tool/ });
+      await approval.getByText(/Proof approval\s+Allow fixture tool\?/).waitFor({ state: "visible", timeout });
       const before = fixture.requests.length;
       await screenshot("03-" + button.toLowerCase() + "-pending");
       await approval.getByRole("button", { name: button, exact: true }).click();
@@ -386,11 +426,144 @@ try {
     // Default codemode exposure must work in the real reopened desktop session.
     await send("E2E_MCP_CODEMODE");
     await answer("MCP echo verified.");
+    // Real model tool call: the widget must appear while the agent is still running.
+    await send("E2E_LIVE_UI_CREATE");
+    const agentRight = page.getByLabel("Right sidebar widgets", { exact: true });
+    await agentRight.getByText("Live build result", { exact: true }).waitFor({ timeout });
+    await stop().waitFor({ state: "visible", timeout });
+    await page.getByLabel("Sidebar widgets", { exact: true }).getByText("Build: pending", { exact: true }).waitFor({ timeout });
+    await screenshot("07f-live-ui-running");
+    fixture.releaseLiveUi();
+    await answer("Live UI create verified.");
+    await send("E2E_LIVE_UI_MOVE");
+    await page.getByLabel("Header widgets", { exact: true }).getByText("Moved live result", { exact: true }).waitFor({ timeout });
+    await agentRight.waitFor({ state: "hidden", timeout });
+    await answer("Live UI move verified.");
+    await send("E2E_LIVE_UI_STATUS");
+    await page.getByLabel("Extension status", { exact: true }).getByText("Agent status ready", { exact: true }).waitFor({ timeout });
+    await answer("Live UI status verified.");
+    await send("E2E_LIVE_UI_PROMPT");
+    const livePrompts = page.getByLabel("Prompt templates", { exact: true });
+    await livePrompts.locator('option[value="live-ui:review"]').waitFor({ state: "attached", timeout });
+    await answer("Live UI prompt verified.");
+    await livePrompts.selectOption("live-ui:review", { timeout });
+    await page.waitForFunction(() => document.querySelector('[aria-label="Message input"]').value === "Review this project.");
+    await composer().fill("");
+    await screenshot("07g-live-ui");
+    await send("E2E_LIVE_UI_RESET");
+    await page.getByLabel("Header widgets", { exact: true }).waitFor({ state: "hidden", timeout });
+    await livePrompts.waitFor({ state: "hidden", timeout });
+    await page.getByText("Agent status ready", { exact: true }).waitFor({ state: "hidden", timeout });
+    await answer("Live UI reset verified.");
+    await page.getByLabel("Sidebar widgets", { exact: true }).getByText("Build: pending", { exact: true }).waitFor({ timeout });
+    await page.getByLabel("Extension status", { exact: true }).getByText("main · ready", { exact: true }).waitFor({ timeout });
+    const beforeMenu = fixture.requests.length;
+    await app.evaluate(({ Menu, BrowserWindow }) => {
+      const menu = Menu.getApplicationMenu().items.find(i => i.label === "Extensions");
+      const item = menu?.submenu.items.find(i => i.label === "Test action");
+      if (!item?.enabled) throw new Error("Missing enabled native extension menu item");
+      if (item.accelerator !== "CmdOrCtrl+Shift+T") throw new Error("Missing native extension accelerator");
+      item.click(item, BrowserWindow.getFocusedWindow(), {});
+    });
+    await page.waitForFunction(async id => (await window.pi.client.getThread(id)).metadata.title === "Menu fixture executed", thread.id);
+    assert.equal(fixture.requests.length, beforeMenu, "Menu command must not invoke a model");
+    await screenshot("07a-extension-menu");
+    const sidebarAction = page.getByRole("button", { name: "Sidebar action", exact: true });
+    await sidebarAction.click({ timeout });
+    await page.waitForFunction(async id => (await window.pi.client.getThread(id)).metadata.title === "Sidebar fixture executed", thread.id);
+    await page.getByLabel("Extension actions", { exact: true }).selectOption("composer-fixture", { timeout });
+    await page.waitForFunction(async id => (await window.pi.client.getThread(id)).metadata.title === "Composer fixture executed", thread.id);
+    assert.equal(fixture.requests.length, beforeMenu, "Sidebar and composer commands must not invoke a model");
+    await screenshot("07b-extension-actions");
+    await page.getByLabel("Extension status", { exact: true }).getByText("main · ready", { exact: true }).waitFor({ timeout });
+    await page.getByLabel("Sidebar widgets", { exact: true }).getByText("Build: pending", { exact: true }).waitFor({ timeout });
+    assert.equal(await page.getByRole("complementary", { name: "Right sidebar", exact: true }).count(), 0);
+    assert.equal(await page.getByLabel("Header widgets", { exact: true }).count(), 0);
+    assert.equal(await page.getByLabel("Footer widgets", { exact: true }).count(), 0);
+    await page.getByLabel("Header extension actions", { exact: true }).selectOption("header-fixture", { timeout });
+    await page.waitForFunction(async id => (await window.pi.client.getThread(id)).metadata.title === "Header fixture executed", thread.id);
+    await page.getByLabel("Extension status", { exact: true }).getByText("main · updated", { exact: true }).waitFor({ timeout });
+    await page.getByLabel("Sidebar widgets", { exact: true }).getByText("Build: successful", { exact: true }).waitFor({ timeout });
+    const right = page.getByRole("complementary", { name: "Right sidebar", exact: true });
+    const rightWidget = right.getByLabel("Right sidebar widgets", { exact: true });
+    const headerWidget = page.getByLabel("Header widgets", { exact: true });
+    const footerWidget = page.getByLabel("Footer widgets", { exact: true });
+    await rightWidget.getByText("Right ready", { exact: true }).waitFor({ timeout });
+    await headerWidget.getByText("Header ready", { exact: true }).waitFor({ timeout });
+    await footerWidget.getByText("Footer ready", { exact: true }).waitFor({ timeout });
+    await right.getByRole("button", { name: "Right action", exact: true }).click({ timeout });
+    await page.waitForFunction(async id => (await window.pi.client.getThread(id)).metadata.title === "Right fixture executed", thread.id);
+    await rightWidget.getByRole("button", { name: "Right widget action", exact: true }).click({ timeout });
+    await page.waitForFunction(async id => (await window.pi.client.getThread(id)).metadata.title === "Widget fixture executed", thread.id);
+    await headerWidget.getByRole("button", { name: "Top action", exact: true }).click({ timeout });
+    await page.waitForFunction(async id => (await window.pi.client.getThread(id)).metadata.title === "Sidebar fixture executed", thread.id);
+    await footerWidget.getByRole("button", { name: "Bottom action", exact: true }).click({ timeout });
+    await page.waitForFunction(async id => (await window.pi.client.getThread(id)).metadata.title === "Composer fixture executed", thread.id);
+    await screenshot("07e-symmetric-extension-surfaces");
+    await right.getByRole("button", { name: "Hide right sidebar", exact: true }).click({ timeout });
+    await rightWidget.waitFor({ state: "hidden", timeout });
+    await right.getByRole("button", { name: "Show right sidebar", exact: true }).click({ timeout });
+    await rightWidget.getByText("Right ready", { exact: true }).waitFor({ timeout });
+    await right.getByRole("button", { name: "Hide right sidebar", exact: true }).click({ timeout });
+    const updatedAction = page.getByRole("button", { name: "Retry sidebar action", exact: true });
+    await updatedAction.waitFor({ timeout });
+    await page.getByLabel("Extension actions", { exact: true }).locator('option[value="sidebar-fixture"]').filter({ hasText: "Retry sidebar action" }).waitFor({ state: "attached", timeout });
+    await page.getByLabel("Composer widgets", { exact: true }).getByText("Context ready", { exact: true }).waitFor({ timeout });
+    assert.equal(await page.getByRole("button", { name: "Sidebar action", exact: true }).count(), 0);
+    await app.evaluate(({ Menu, BrowserWindow }) => {
+      const item = Menu.getApplicationMenu().items.find(i => i.label === "Extensions")?.submenu.items.find(i => i.label === "Retry sidebar action");
+      if (!item?.enabled) throw new Error("Missing updated native contribution");
+      item.click(item, BrowserWindow.getFocusedWindow(), {});
+    });
+    await page.waitForFunction(async id => (await window.pi.client.getThread(id)).metadata.title === "Sidebar fixture executed", thread.id);
+    await page.getByLabel("Extension actions", { exact: true }).selectOption("composer-fixture", { timeout });
+    await page.waitForFunction(async id => (await window.pi.client.getThread(id)).metadata.title === "Composer fixture executed", thread.id);
+    await page.getByLabel("Extension actions", { exact: true }).selectOption("sidebar-fixture", { timeout });
+    await page.waitForFunction(async id => (await window.pi.client.getThread(id)).metadata.title === "Sidebar fixture executed", thread.id);
+    const prompts = page.getByLabel("Prompt templates", { exact: true });
+    const input = page.getByRole("textbox", { name: "Message input" });
+    await prompts.selectOption("review", { timeout });
+    await page.waitForFunction(() => document.querySelector('[aria-label="Message input"]').value === "Review the changes.");
+    await input.fill("Keep my draft");
+    await prompts.selectOption("review", { timeout });
+    await page.waitForFunction(() => document.querySelector('[aria-label="Message input"]').value === "Keep my draft\n\nReview the changes.");
+    const contextWidget = page.getByLabel("Composer widgets", { exact: true }).locator("details");
+    await contextWidget.locator("summary").click();
+    await contextWidget.getByText("Context ready", { exact: true }).waitFor({ state: "hidden", timeout });
+    await contextWidget.locator("summary").click();
+    await contextWidget.getByText("Context ready", { exact: true }).waitFor({ timeout });
+    assert.equal(await contextWidget.getByRole("button", { name: "Missing widget action", exact: true }).count(), 0);
+    await contextWidget.getByRole("button", { name: "Widget action", exact: true }).click({ timeout });
+    await page.waitForFunction(async id => (await window.pi.client.getThread(id)).metadata.title === "Widget fixture executed", thread.id);
+    assert.equal(fixture.requests.length, beforeMenu, "Prompt insertion and widget commands must not invoke a model");
+    await screenshot("07d-interactive-widgets");
+    await input.fill("");
+    await screenshot("07c-extension-surfaces");
+    await page.getByLabel("Footer extension actions", { exact: true }).selectOption("footer-fixture", { timeout });
+    await page.waitForFunction(async id => (await window.pi.client.getThread(id)).metadata.title === "Footer fixture executed", thread.id);
+    await page.getByText("main · updated", { exact: true }).waitFor({ state: "hidden", timeout });
+    await page.getByLabel("Sidebar widgets", { exact: true }).waitFor({ state: "hidden", timeout });
+    await page.getByLabel("Composer widgets", { exact: true }).waitFor({ state: "hidden", timeout });
+    await right.waitFor({ state: "hidden", timeout });
+    await headerWidget.waitFor({ state: "hidden", timeout });
+    await footerWidget.waitFor({ state: "hidden", timeout });
+    await prompts.waitFor({ state: "hidden", timeout });
+    await updatedAction.waitFor({ state: "hidden", timeout });
+    assert.equal(await page.getByLabel("Extension actions", { exact: true }).locator('option[value="sidebar-fixture"]').count(), 0);
+    assert.equal(await app.evaluate(({ Menu }) => Menu.getApplicationMenu().items.find(i => i.label === "Extensions")?.submenu.items.some(i => i.label === "Retry sidebar action")), false);
+    assert.equal(fixture.requests.length, beforeMenu, "Header and footer commands must not invoke a model");
   }
   await close();
   await launch(dirs.other);
   if (!live) await expectAppearance("system");
   assert.deepEqual(await page.evaluate(() => window.pi.client.listThreads()), []);
+  assert.equal(await page.locator(".pi-desktop-footer").count(), 0);
+  assert.equal(await page.getByLabel("Sidebar widgets", { exact: true }).count(), 0);
+  assert.equal(await page.getByLabel("Header widgets", { exact: true }).count(), 0);
+  assert.equal(await page.getByLabel("Footer widgets", { exact: true }).count(), 0);
+  assert.equal(await page.getByRole("complementary", { name: "Right sidebar", exact: true }).count(), 0);
+  assert.equal(await page.getByLabel("Header extension actions", { exact: true }).count(), 0);
+  assert.equal(await page.getByLabel("Prompt templates", { exact: true }).count(), 0);
   const denied = await page.evaluate(async id => {
     try { await window.pi.client.getThread(id); return false; }
     catch (e) { return String(e).includes("Thread not in selected workspace"); }
@@ -408,6 +581,14 @@ try {
   console.error(error);
   if (fixture?.failures.length) console.error("Fixture errors:", fixture.failures);
   process.exitCode = 1;
+  // A failed assertion may leave a tool waiting for approval, which can block
+  // graceful shutdown. Terminate only this test-owned Electron child after
+  // collecting diagnostics; the successful path still closes normally.
+  if (app) {
+    app.process().kill("SIGKILL");
+    app = undefined;
+    page = undefined;
+  }
 } finally {
   try { await close(); } finally {
     await fixture?.close();

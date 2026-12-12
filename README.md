@@ -8,15 +8,18 @@
 
 [![CI](https://github.com/tbrandenburg/pi-desktop/actions/workflows/ci.yml/badge.svg)](https://github.com/tbrandenburg/pi-desktop/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/tbrandenburg/pi-desktop)](https://github.com/tbrandenburg/pi-desktop/releases/latest)
+[![npm](https://img.shields.io/npm/v/%40tbrandenburg%2Fpi-desktop)](https://www.npmjs.com/package/@tbrandenburg/pi-desktop)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![Node](https://img.shields.io/badge/node-%3E%3D22.19-brightgreen)](.nvmrc)
 [![Pi](https://img.shields.io/badge/Pi-1.7.0-blue)](https://github.com/earendil-works/pi)
-[![assistant-ui](https://img.shields.io/badge/assistant--ui-0.15.38-blue)](https://github.com/assistant-ui/assistant-ui)
+[![assistant-ui](https://img.shields.io/badge/assistant--ui-0.15.40-blue)](https://github.com/assistant-ui/assistant-ui)
 [![Electron](https://img.shields.io/badge/electron-45-9feaf9?logo=electron&logoColor=black)](package.json)
 [![PRs Welcome](https://img.shields.io/badge/PRs-welcome-brightgreen.svg)](CONTRIBUTING.md)
 
+[Website & Live UI demo](https://tbrandenburg.github.io/pi-desktop/) •
 [Getting Started](#getting-started) •
 [Features](#features) •
+[UI extendability](#ui-extendability) •
 [Configuration](#configuration) •
 [Philosophy](#philosophy) •
 [Architecture](#architecture) •
@@ -29,12 +32,6 @@
 ---
 
 > [!NOTE]
-> 🧪 **Young project, moving fast.** pi-desktop is under active, early-stage
-> development — expect rough edges and breaking changes between releases
-> while things settle. We're optimistic about where this is headed (and
-> having a lot of geeky fun building it) — feedback and issues are very
-> welcome, just don't wire it into anything mission-critical yet.
->
 > 💬 **Feedback very welcome.** Drop rough edges, missing pieces, or "this
 > almost worked for me" moments in the
 > [feedback thread](https://github.com/tbrandenburg/pi-desktop/discussions/80) —
@@ -102,13 +99,137 @@ as Windows, Linux and macOS binaries — without forking or patching pi-desktop.
   app, never enabled in official builds by default and not for production use.
   See [MCP Apps experiment](docs/mcp-apps-experiment.md).
 
-### Planned
+## UI extendability
 
-- Improve compatibility with Pi's extension UI and model restoration.
-- Resolve conversation title refresh and persistent archiving upstream.
-- Expand cross-platform and real account authentication acceptance testing.
+**Live UI ✨** — Ask the agent to create, move, update or remove desktop
+widgets, status information and prompt templates in real time. The agent may
+also adapt these surfaces proactively when useful to the task. The built-in
+`live_ui` tool uses the existing session-scoped UI surfaces; no restart or
+additional extension installation is needed for changes. These are plain-text
+snapshots, not background monitors. [Details and opt-out](docs/extensions.md#live-ui-built-in).
+
+### Live UI in action
+
+Just chat with the agent to change the desktop — no settings panel or manual
+layout editor is needed. Expand a scenario below to see the whole interface
+before and after a request.
+
+<details open>
+<summary><strong>Default</strong></summary>
+
+<img src="assets/live-ui-demo/default.svg" width="850" alt="Default — How can I help with your project?" />
+
+</details>
+
+<details>
+<summary><strong>Dashboard</strong> — “Add a project dashboard on the right.”</summary>
+
+<img src="assets/live-ui-demo/dashboard.svg" width="850" alt="Dashboard — Add a project dashboard on the right." />
+
+</details>
+
+<details>
+<summary><strong>Move widget</strong> — “Move the dashboard to the header.”</summary>
+
+<img src="assets/live-ui-demo/move-widget.svg" width="850" alt="Move widget — Move the dashboard to the header." />
+
+</details>
+
+<details>
+<summary><strong>Task list</strong> — “Show my remaining tasks in the left sidebar.”</summary>
+
+<img src="assets/live-ui-demo/task-list.svg" width="850" alt="Task list — Show my remaining tasks in the left sidebar." />
+
+</details>
+
+<details>
+<summary><strong>Live status</strong> — “Show the build status at the bottom.”</summary>
+
+<img src="assets/live-ui-demo/live-status.svg" width="850" alt="Live status — Show the build status at the bottom." />
+
+</details>
+
+<details>
+<summary><strong>Prompt template</strong> — “Add a reusable prompt for code reviews.”</summary>
+
+<img src="assets/live-ui-demo/prompt-template.svg" width="850" alt="Prompt template — Add a reusable prompt for code reviews." />
+
+</details>
+
+<details>
+<summary><strong>Composer widget</strong> — “Show my context above the message input.”</summary>
+
+<img src="assets/live-ui-demo/composer-widget.svg" width="850" alt="Composer widget — Show my context above the message input." />
+
+</details>
+
+<details>
+<summary><strong>Reset UI</strong> — “Reset my Live UI.”</summary>
+
+<img src="assets/live-ui-demo/reset-ui.svg" width="850" alt="Reset UI — Reset my Live UI." />
+
+</details>
+
+For the original button-switching experience, open
+[the standalone interactive demo](assets/live-ui-demo/index.html) in a browser from a local
+checkout (keep the SVGs alongside it). It includes all eight scenarios,
+Previous/Next navigation and a working prompt-template draft insertion.
+
+*Illustrative UI mockups, not screenshots of the packaged application.
+Example project data is fictional; scenarios are independent snapshots.
+The demo does not execute the Pi agent or change a real desktop.*
+
+Normal Pi extensions can contribute commands in six locations, native
+keyboard shortcuts, live status, interactive text widgets in five locations,
+prompt templates and notifications. No upstream UI patches are needed.
+
+<div align="center">
+
+<img src="assets/ui-extendability.svg" width="850" alt="UI coverage diagram: green marks implemented desktop extension surfaces, yellow marks future MCP Apps inside chat and optional welcome shortcuts, and red marks upstream-owned thread and message UI." />
+
+<sub>Illustrative overview of the development branch, not an application screenshot.</sub>
+
+</div>
+
+Green denotes supported desktop extension surfaces; red denotes UI deliberately
+left under assistant-ui ownership. Yellow denotes exploratory ideas, including
+future [MCP Apps](https://modelcontextprotocol.io/extensions/apps/overview)
+for interactive content in chat. MCP Apps are available only as an opt-in experiment
+(see [MCP Apps experiment](docs/mcp-apps-experiment.md)); the goal is to
+retain the existing Pi runtime and provider configuration, subject to secure
+host integration.
+
+See [desktop extension contributions](docs/extensions.md) for the current API
+and examples.
 
 ## Getting started
+
+### Run with npx
+
+Already have Node.js (>=22.19.0)? Launch the official desktop app directly
+from your terminal, available on [npm](https://www.npmjs.com/package/@tbrandenburg/pi-desktop)
+since v0.13.7:
+
+```bash
+npx @tbrandenburg/pi-desktop
+# Open the current directory as your workspace
+npx @tbrandenburg/pi-desktop .
+```
+
+Or install globally and launch whenever you like:
+
+```bash
+npm install -g @tbrandenburg/pi-desktop
+pi-desktop
+```
+
+The launcher downloads and verifies the matching release binary on first run
+and reuses it from a local cache on subsequent runs. No source build or
+separate Electron installation is needed. It supports Linux (x64), Windows
+(x64), and macOS (Intel / Apple Silicon), subject to the same OS requirements
+as the standalone downloads. See [npm launcher details](npm/README.md).
+
+### Download a standalone app
 
 **Just want to run the app?** Download the latest available build from
 [Releases](https://github.com/tbrandenburg/pi-desktop/releases/latest).
@@ -163,7 +284,7 @@ The official packaged app keeps desktop application data in `.pi-desktop` under 
 | `<workspace>/.pi/` | Project-local resources, subject to project trust |
 
 Use `PI_CODING_AGENT_DIR` to select an alternative Pi profile. Install
-extensions using the normal Pi CLI, then restart pi-desktop. Providers
+extensions using the normal Pi CLI, then restart pi-desktop. Native extensions can optionally [contribute desktop UI](docs/extensions.md). Providers
 registered by extensions are discoverable when the model picker initializes
 a new session. This can create an empty conversation in the sidebar.
 

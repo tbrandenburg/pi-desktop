@@ -11,7 +11,8 @@ vi.mock("electron", () => ({
   ipcRenderer: { invoke: transport.invoke, on: transport.on, removeListener: transport.removeListener },
 }));
 import type { ApiKeyMenuBridge } from "../shared/api-keys.js" with { "resolution-mode": "import" };
-let bridge: ApiKeyMenuBridge & { client: PiClient; workspace(): Promise<string>; version(): Promise<string>; appName(): Promise<string> };
+import type { DesktopActionBridge } from "../shared/desktop-actions.js" with { "resolution-mode": "import" };
+let bridge: ApiKeyMenuBridge & DesktopActionBridge & { client: PiClient; workspace(): Promise<string>; version(): Promise<string>; appName(): Promise<string> };
 beforeAll(async () => {
   await import("./index.cjs");
   expect(transport.expose).toHaveBeenCalledTimes(1);
@@ -20,7 +21,7 @@ beforeAll(async () => {
 });
 
 it("exposes only the named bridge, never arbitrary IPC or Node access", async () => {
-  expect(Object.keys(bridge).sort()).toEqual(["appName", "client", "listProviderAuth", "onManageApiKeys", "removeApiKey", "saveApiKey", "version", "workspace"]);
+  expect(Object.keys(bridge).sort()).toEqual(["appName", "client", "listProviderAuth", "onDesktopActions", "onManageApiKeys", "removeApiKey", "runExtensionAction", "saveApiKey", "setMenuThread", "version", "workspace"]);
   expect(Object.keys(bridge.client).sort()).toEqual([
     "archiveThread", "cancelRun", "clearQueue", "createThread", "deleteThread", "getAvailableModels",
     "getThread", "listThreads", "renameThread", "respondToHostUiRequest", "sendMessage",
@@ -102,4 +103,25 @@ it("given the experimental launch argument when loaded then only the four named 
   expect(Object.keys(exposed.mcpApps).sort()).toEqual(["callTool", "describe", "loadResource", "release"]);
   await exposed.mcpApps.callTool!("t", "c", "bump", { n: 1 });
   expect(transport.invoke.mock.calls.at(-1)).toEqual(["pi:mcpApps:callTool", { threadId: "t", toolCallId: "c", name: "bump", arguments: { n: 1 } }]);
+});
+
+it("reports only the selected menu thread through named IPC", async () => {
+  await bridge.setMenuThread("thread");
+  await bridge.setMenuThread(null);
+  expect(transport.invoke.mock.calls.slice(-2)).toEqual([["pi:setMenuThread", "thread"], ["pi:setMenuThread", null]]);
+});
+
+it("forwards only named extension action operations and hides IPC event data", async () => {
+  const listener = vi.fn();
+  const stop = bridge.onDesktopActions(listener);
+  const [channel, receive] = transport.on.mock.calls.at(-1)!;
+  const snapshot = { threadId: "thread", revision: 1, items: [], statuses: [{ id: "git", text: "main" }], widgets: [{ id: "project", title: "Project", lines: ["Ready"], location: "composer", actions: [{ label: "Run", command: "fixture", enabled: true }], collapsible: true }], prompts: [{ id: "review", label: "Review", text: "Review changes" }] };
+  expect(channel).toBe("pi:desktopActions");
+  receive({ sender: "fixture" }, snapshot);
+  expect(listener).toHaveBeenCalledWith(snapshot);
+  stop();
+  expect(transport.removeListener).toHaveBeenCalledWith("pi:desktopActions", receive);
+  const request = { threadId: "thread", revision: 1, command: "fixture", location: "composer" as const, widgetId: "project" };
+  await bridge.runExtensionAction(request);
+  expect(transport.invoke).toHaveBeenLastCalledWith("pi:runExtensionAction", request);
 });

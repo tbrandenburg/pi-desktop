@@ -1,9 +1,12 @@
-import { app, BrowserWindow, dialog, ipcMain, Menu, nativeTheme, protocol, shell, type IpcMainInvokeEvent, type OpenDialogOptions } from "electron";
+import { app, BrowserWindow, dialog, ipcMain, Menu, nativeTheme, Notification, protocol, shell, type IpcMainInvokeEvent, type OpenDialogOptions } from "electron";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { z } from "zod";
 import { seedBundledProfile } from "./bundled-profile.mjs";
 import { createWorkspaceHandlers, guardUnsupportedCommands } from "./workspace-client.mjs";
+import { createDesktopMenu } from "./desktop-menu.mjs";
+import { createLiveUiExtension } from "./live-ui.mjs";
+import { actionLocations } from "../shared/desktop-actions.js";
 import { configureUserData } from "./user-data.mjs";
 
 import { readPreferences, writePreferences, type Preferences } from "./preferences.mjs";
@@ -75,6 +78,15 @@ async function start(workspace: string, save: (update: Preferences) => void) {
     return response === 0;
   });
   const apps = mcpAppsEnabled() ? createAppsHost() : undefined;
+  let refreshMenu = () => {};
+  let refreshActions = () => {};
+  const desktopMenu = createDesktopMenu(() => { refreshMenu(); refreshActions(); }, ({ message, type }) => {
+    try {
+      if (Notification.isSupported()) {
+        new Notification({ title: app.getName() + (type === "info" ? "" : " — " + type), body: message }).show();
+      }
+    } catch { console.warn("Could not display extension notification"); }
+  });
   const pi = createPiNodeClient({
     workspacePath: workspace, agentDir,
     configureSession: async ({ cwd }) => {
@@ -95,6 +107,9 @@ async function start(workspace: string, save: (update: Preferences) => void) {
           { name: "mcp", factory: createMcpExtension(experimental ? { createTransport: experimental.createTransport } : {}), builtin: true, replaceable: true },
           guardUnsupportedCommands,
           ...(experimental ? [experimental.extension] : []),
+          ...(cwd === workspace ? [desktopMenu.factory,
+            { name: "live-ui", factory: createLiveUiExtension(desktopMenu.runLiveUi), builtin: true, replaceable: true },
+          ] : []),
         ],
       });
       await resourceLoader.reload();
@@ -112,6 +127,9 @@ async function start(workspace: string, save: (update: Preferences) => void) {
       ...(apps ? { additionalArguments: [MCP_APPS_ARGUMENT] } : {}),
     },
   });
+  refreshActions = () => {
+    if (!win.isDestroyed()) win.webContents.send("pi:desktopActions", desktopMenu.actions());
+  };
   win.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
   win.webContents.on("will-navigate", (event) => event.preventDefault());
   win.webContents.session.setPermissionRequestHandler((_contents, _permission, callback) => callback(false));
@@ -124,10 +142,14 @@ async function start(workspace: string, save: (update: Preferences) => void) {
     }
   };
   const id = z.string().min(1);
-  const { handlers, owned, cancelAll } = createWorkspaceHandlers(pi, workspace);
+  const { handlers, owned, cancelAll, executeMenuCommand } = createWorkspaceHandlers(pi, workspace);
+  const deleteThread = handlers.deleteThread;
+  handlers.deleteThread = async threadId => {
+    await deleteThread(threadId);
+    desktopMenu.remove(threadId);
+    apps?.drop(threadId);
+  };
   if (apps) {
-    const deleteThread = handlers.deleteThread;
-    handlers.deleteThread = async (threadId) => { await deleteThread(threadId); apps.drop(threadId); };
     protocol.handle(MCP_APPS_SCHEME, (request) => apps.frames.serve(request.url));
     apps.register({ ipc: ipcMain, assertSender, owned });
   }
@@ -138,6 +160,22 @@ async function start(workspace: string, save: (update: Preferences) => void) {
       return (handler as (...args: unknown[]) => unknown)(...args);
     });
   }
+  ipcMain.handle("pi:setMenuThread", (event, raw) => {
+    assertSender(event);
+    desktopMenu.select(id.nullable().parse(raw));
+    return desktopMenu.actions();
+  });
+  const actionRequest = z.object({ threadId: id, revision: z.number().int().nonnegative(),
+    command: z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9_.:-]{0,127}$/), location: z.enum(actionLocations),
+    widgetId: z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9_.:-]{0,127}$/).optional() }).strict();
+  ipcMain.handle("pi:runExtensionAction", (event, raw) => {
+    assertSender(event);
+    const request = actionRequest.parse(raw);
+    return desktopMenu.runAction(request, async (threadId, command, available) => {
+      try { await executeMenuCommand(threadId, command, available); }
+      catch { throw new Error("Could not execute extension command."); }
+    });
+  });
   ipcMain.handle("pi:workspace", (event) => { assertSender(event); return workspace; });
   // Load Pi-backed credential management only after the active profile is set.
   const { createApiKeyBridge } = await import("./api-keys.mjs");
@@ -168,6 +206,7 @@ async function start(workspace: string, save: (update: Preferences) => void) {
     subscriptions.delete(key);
   };
   const clearSubscriptions = () => {
+    desktopMenu.select(null);
     for (const key of subscriptions.keys()) unsubscribe(key);
   };
   ipcMain.handle("pi:subscribe", async (event, rawKey, threadId, options) => {
@@ -211,7 +250,7 @@ async function start(workspace: string, save: (update: Preferences) => void) {
   ipcMain.handle("pi:appName", (event) => { assertSender(event); return app.getName(); });
 
   // One workspace per process. Native selection, never an arbitrary renderer path.
-  Menu.setApplicationMenu(Menu.buildFromTemplate([
+  refreshMenu = () => Menu.setApplicationMenu(Menu.buildFromTemplate([
     ...(process.platform === "darwin" ? [{ role: "appMenu" as const }] : []),
     { label: "File", submenu: [
       { label: "Open Workspace…", accelerator: "CmdOrCtrl+O", click: async () => {
@@ -248,6 +287,14 @@ async function start(workspace: string, save: (update: Preferences) => void) {
       })) },
       { type: "separator" }, { role: "togglefullscreen" },
     ] },
+    ...desktopMenu.menu(async (threadId, command, available) => {
+      try { await executeMenuCommand(threadId, command, available); }
+      catch {
+        if (!win.isDestroyed()) await dialog.showMessageBox(win, {
+          type: "error", message: "Could not execute extension command.",
+        });
+      }
+    }),
     { role: "help", submenu: [
       { label: "Pi security guide", click: () => { void shell.openExternal(piSecurityGuide).catch(console.error); } },
       { label: "Pi settings", click: () => { void shell.openExternal(piSettingsGuide).catch(console.error); } },
@@ -256,6 +303,7 @@ async function start(workspace: string, save: (update: Preferences) => void) {
       { label: "Reset security warning", click: () => save({ dismissSecurityNotice: false }) },
     ] },
   ]));
+  refreshMenu();
   app.on("window-all-closed", () => app.quit());
   let quitting = false;
   app.on("before-quit", (event) => {

@@ -10,6 +10,8 @@ const mcpApps: McpAppsBridge | undefined = process.argv.includes("--pi-desktop-e
   release: (threadId, url) => ipcRenderer.invoke("pi:mcpApps:release", { threadId, url }),
 } : undefined;
 
+import type { DesktopActions, DesktopActionRequest } from "../shared/desktop-actions.js" with { "resolution-mode": "import" };
+
 const invoke = <K extends Exclude<keyof PiClient, "subscribe">>(name: K) =>
   (...args: Parameters<PiClient[K]>): ReturnType<PiClient[K]> =>
     ipcRenderer.invoke("pi:" + name, ...args) as ReturnType<PiClient[K]>;
@@ -50,6 +52,13 @@ const client: PiClient = {
 };
 contextBridge.exposeInMainWorld("pi", {
   client,
+  setMenuThread: (threadId: string | null): Promise<DesktopActions> => ipcRenderer.invoke("pi:setMenuThread", threadId),
+  onDesktopActions: (listener: (actions: DesktopActions) => void) => {
+    const receive = (_event: unknown, actions: DesktopActions) => listener(actions);
+    ipcRenderer.on("pi:desktopActions", receive);
+    return () => { ipcRenderer.removeListener("pi:desktopActions", receive); };
+  },
+  runExtensionAction: (request: DesktopActionRequest): Promise<void> => ipcRenderer.invoke("pi:runExtensionAction", request),
   workspace: () => ipcRenderer.invoke("pi:workspace"),
   version: () => ipcRenderer.invoke("pi:version"),
   appName: () => ipcRenderer.invoke("pi:appName"),

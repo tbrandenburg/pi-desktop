@@ -15,6 +15,7 @@ const shell = vi.hoisted(() => {
   const win = { webContents: contents, once: vi.fn(), show: vi.fn(), loadFile: vi.fn(async (_path: string) => {}), isDestroyed: () => false };
   return {
     handlers, frame, contents, win,
+    notificationSupported: vi.fn(() => true), notificationShow: vi.fn(), notificationCreate: vi.fn(),
     nativeTheme: { themeSource: "system", get shouldUseDarkColors() { return this.themeSource === "dark"; } },
     BrowserWindow: vi.fn(function (_options: unknown) { return win; }),
     app: { isPackaged: true, getName: () => "pi-desktop", commandLine: { hasSwitch: () => false }, getPath: vi.fn(), setPath: vi.fn(), whenReady: async () => {}, on: vi.fn(), getVersion: () => "0.0.0-test", quit: vi.fn(), exit: vi.fn(), relaunch: vi.fn() },
@@ -27,6 +28,7 @@ vi.mock("electron", () => ({
   app: shell.app, BrowserWindow: shell.BrowserWindow, dialog: shell.dialog,
   ipcMain: { handle: (name: string, handler: (...args: unknown[]) => unknown) => shell.handlers.set(name, handler) },
   Menu: shell.menu, nativeTheme: shell.nativeTheme, shell: shell.external,
+  Notification: Object.assign(function (options: unknown) { shell.notificationCreate(options); return { show: shell.notificationShow }; }, { isSupported: shell.notificationSupported }),
 }));
 
 let root: string;
@@ -48,6 +50,101 @@ beforeAll(async () => {
   other = join(root, "other");
   const agentDir = join(root, "agent");
   await Promise.all([workspace, other, agentDir].map(p => mkdir(p, { recursive: true })));
+  await mkdir(join(agentDir, "extensions"));
+  await writeFile(join(agentDir, "extensions", "menu-fixture.ts"), `export default function(pi) {
+    pi.registerCommand("menu-fixture", { handler: async () => pi.setSessionName("Menu fixture executed") });
+    pi.registerCommand("shortcut-fixture", { handler: async () => pi.setSessionName("Shortcut fixture executed") });
+    pi.registerCommand("second-shortcut", { handler: async () => pi.setSessionName("Second shortcut executed") });
+    pi.registerCommand("invalid-shortcut", { handler: async () => pi.setSessionName("Invalid shortcut executed") });
+    pi.registerCommand("setup-shortcuts", { handler: async () => {
+      pi.events.emit("pi-desktop:menu", { command: "invalid-shortcut", label: "Reserved", accelerator: "CmdOrCtrl+Shift+Z" });
+      pi.events.emit("pi-desktop:menu", { command: "invalid-shortcut", label: "Unmodified", accelerator: "T" });
+      pi.events.emit("pi-desktop:menu", { command: "invalid-shortcut", label: "Wrong location", location: "sidebar", accelerator: "CmdOrCtrl+Shift+T" });
+      pi.events.emit("pi-desktop:menu", { command: "missing", label: "Missing", accelerator: "CmdOrCtrl+Shift+T", replace: true });
+      pi.events.emit("pi-desktop:menu", { command: "shortcut-fixture", label: "Shortcut", locations: ["menu", "sidebar"], accelerator: "CmdOrCtrl+Shift+T" });
+      pi.events.emit("pi-desktop:menu", { command: "second-shortcut", label: "Second shortcut", accelerator: "CmdOrCtrl+Shift+T" });
+    } });
+    pi.registerCommand("update-shortcuts", { handler: async () => {
+      pi.events.emit("pi-desktop:menu", { command: "shortcut-fixture", label: "Shortcut moved", accelerator: "CmdOrCtrl+Shift+K", replace: true });
+    } });
+    pi.registerCommand("remove-shortcuts", { handler: async () => {
+      pi.events.emit("pi-desktop:menu", { command: "shortcut-fixture", label: null });
+      pi.events.emit("pi-desktop:menu", { command: "second-shortcut", label: "Second without shortcut", replace: true });
+    } });
+    pi.registerCommand("widget-fixture", { handler: async () => pi.setSessionName("Widget fixture executed") });
+    pi.registerCommand("setup-dashboard", { handler: async () => {
+      pi.events.emit("pi-desktop:prompt", { id: "review", label: "Review", text: "Review changes" });
+      pi.events.emit("pi-desktop:prompt", { id: "bad", label: "Bad", text: " " });
+      pi.events.emit("pi-desktop:prompt", { id: "review", label: "Invalid", text: "x".repeat(8001) });
+      pi.events.emit("pi-desktop:widget", { id: "dashboard", lines: ["Ready"], collapsible: true, location: "composer", actions: [
+        { label: "Run", command: "widget-fixture" }, { label: "Missing", command: "missing" },
+      ] });
+      pi.events.emit("pi-desktop:widget", { id: "dashboard", lines: ["Invalid"], actions: [
+        { label: "Bad", command: "widget-fixture args" },
+      ] });
+    } });
+    pi.registerCommand("update-dashboard", { handler: async () => {
+      pi.events.emit("pi-desktop:prompt", { id: "review", label: "Retry", text: "Review again" });
+      pi.events.emit("pi-desktop:widget", { id: "dashboard", lines: ["Updated"], location: "sidebar", actions: [{ label: "Run", command: "widget-fixture" }] });
+    } });
+    pi.registerCommand("move-dashboard-header", { handler: async () => pi.events.emit("pi-desktop:widget", { id: "dashboard", lines: ["Header"], location: "header", actions: [{ label: "Run", command: "widget-fixture" }] }) });
+    pi.registerCommand("move-dashboard-footer", { handler: async () => pi.events.emit("pi-desktop:widget", { id: "dashboard", lines: ["Footer"], location: "footer", actions: [{ label: "Run", command: "widget-fixture" }] }) });
+    pi.registerCommand("move-dashboard-right-sidebar", { handler: async () => pi.events.emit("pi-desktop:widget", { id: "dashboard", lines: ["Right"], location: "right-sidebar", actions: [{ label: "Run", command: "widget-fixture" }] }) });
+    pi.registerCommand("remove-dashboard", { handler: async () => {
+      pi.events.emit("pi-desktop:prompt", { id: "review", text: null });
+      pi.events.emit("pi-desktop:widget", { id: "dashboard", lines: null });
+    } });
+    pi.registerCommand("multi-fixture", { handler: async () => pi.setSessionName("Multi fixture executed") });
+    pi.registerCommand("setup-multi", { handler: async () => {
+      pi.events.emit("pi-desktop:menu", { command: "multi-fixture", label: "Multi", locations: ["menu", "sidebar", "composer", "header", "footer", "right-sidebar"] });
+      pi.events.emit("pi-desktop:menu", { command: "multi-fixture", label: "Invalid", location: "header", locations: ["footer"], replace: true });
+      pi.events.emit("pi-desktop:widget", { id: "context", lines: ["Context"], location: "composer" });
+    } });
+    pi.registerCommand("update-multi", { handler: async () => {
+      pi.events.emit("pi-desktop:menu", { command: "multi-fixture", label: "Retry", locations: ["sidebar", "footer", "right-sidebar", "sidebar"], replace: true });
+      pi.events.emit("pi-desktop:widget", { id: "context", lines: ["Moved"], location: "sidebar" });
+    } });
+    pi.registerCommand("remove-multi", { handler: async () => {
+      pi.events.emit("pi-desktop:menu", { command: "multi-fixture", label: null });
+      pi.events.emit("pi-desktop:widget", { id: "context", lines: null });
+    } });
+    pi.registerCommand("sidebar-fixture", { handler: async () => pi.setSessionName("Sidebar fixture executed") });
+    pi.registerCommand("composer-fixture", { handler: async () => pi.setSessionName("Composer fixture executed") });
+    pi.registerCommand("header-fixture", { handler: async () => {
+      pi.events.emit("pi-desktop:status", { id: "git", text: "Updated" });
+      pi.events.emit("pi-desktop:widget", { id: "project", lines: ["Updated line"] });
+      pi.events.emit("pi-desktop:notify", { message: "Build complete", type: "warning" });
+      pi.events.emit("pi-desktop:notify", { message: "Default notice" });
+      pi.events.emit("pi-desktop:notify", { message: "Invalid", type: "bad" });
+      pi.setSessionName("Header fixture executed");
+    } });
+    pi.registerCommand("footer-fixture", { handler: async () => {
+      pi.events.emit("pi-desktop:status", { id: "git", text: null });
+      pi.events.emit("pi-desktop:widget", { id: "project", lines: null });
+      pi.setSessionName("Footer fixture executed");
+    } });
+    pi.on("session_start", (_event, ctx) => {
+      pi.events.emit("pi-desktop:menu", { label: ctx.sessionManager.getSessionId(), command: "menu-fixture" });
+      pi.events.emit("pi-desktop:menu", { label: "Duplicate", command: "menu-fixture" });
+      pi.events.emit("pi-desktop:menu", { label: "Missing", command: "missing" });
+      pi.events.emit("pi-desktop:menu", { label: "", command: "menu-fixture" });
+      pi.events.emit("pi-desktop:menu", { label: "Sidebar " + ctx.sessionManager.getSessionId(), command: "sidebar-fixture", location: "sidebar" });
+      pi.events.emit("pi-desktop:menu", { label: "Composer", command: "composer-fixture", location: "composer" });
+      pi.events.emit("pi-desktop:menu", { label: "Header", command: "header-fixture", location: "header" });
+      pi.events.emit("pi-desktop:menu", { label: "Footer", command: "footer-fixture", location: "footer" });
+      pi.events.emit("pi-desktop:menu", { label: "Invalid location", command: "missing", location: "welcome" });
+      pi.events.emit("pi-desktop:status", { id: "git", text: "  " + ctx.sessionManager.getSessionId() + "  " });
+      pi.events.emit("pi-desktop:status", { id: "bad id", text: "Invalid" });
+      pi.events.emit("pi-desktop:status", { id: "git", text: "x".repeat(161) });
+      pi.events.emit("pi-desktop:status", { id: "missing", text: null });
+      pi.events.emit("pi-desktop:widget", { id: "project", title: "Project", lines: ["Initial line"] });
+      pi.events.emit("pi-desktop:widget", { id: "project", lines: [] });
+      pi.events.emit("pi-desktop:widget", { id: "project", lines: ["x".repeat(241)] });
+      pi.events.emit("pi-desktop:widget", { id: "missing", lines: null });
+      pi.events.emit("pi-desktop:notify", { message: "Do not replay" });
+      pi.events.emit("pi-desktop:menu", { label: "Missing sidebar", command: "missing", location: "sidebar" });
+    });
+  }`);
   originalArgv = process.argv;
   process.argv = ["pi-desktop", "--inspect=0", workspace];
   vi.stubEnv("PI_CODING_AGENT_DIR", agentDir);
@@ -206,4 +303,252 @@ it("opens native Pi documentation and resets the warning without changing other 
   const previous = JSON.parse(await readFile(prefs, "utf8"));
   help.find(item => item.label === "Reset security warning")!.click!();
   expect(JSON.parse(await readFile(prefs, "utf8"))).toEqual({ ...previous, dismissSecurityNotice: false });
+});
+
+it("contributes only registered commands to the selected real session", async () => {
+  type Item = { label?: string; enabled?: boolean; click?: () => void; submenu?: Item[] };
+  const menu = () => (shell.menu.buildFromTemplate.mock.calls.at(-1)?.[0] as Item[] | undefined)?.find(i => i.label === "Extensions");
+  const a = (await call("createThread") as { metadata: { id: string } }).metadata.id;
+  const b = (await call("createThread") as { metadata: { id: string } }).metadata.id;
+  expect(() => shell.handlers.get("pi:setMenuThread")!({ sender: {}, senderFrame: shell.frame }, a)).toThrow("Untrusted IPC sender");
+  expect(() => call("setMenuThread", { id: a })).toThrow();
+  call("setMenuThread", a);
+  expect(menu()?.submenu?.map(i => i.label)).toEqual([a]);
+  const stale = menu()!.submenu![0]!.click!;
+  call("setMenuThread", b);
+  expect(menu()?.submenu?.map(i => i.label)).toEqual([b]);
+  stale();
+  expect((await call("getThread", a) as { metadata: { title?: string } }).metadata.title).not.toBe("Menu fixture executed");
+  expect(menu()?.submenu?.[0]?.enabled).toBe(true);
+  await call("deleteThread", b);
+  expect(menu()).toBeUndefined();
+  call("setMenuThread", a);
+  expect(menu()?.submenu?.[0]?.label).toBe(a);
+  call("setMenuThread", null);
+  expect(menu()).toBeUndefined();
+  await call("deleteThread", a);
+});
+
+it("publishes only selected session actions and guards renderer invocations", async () => {
+  type Snapshot = import("../shared/desktop-actions.js").DesktopActions;
+  const a = (await call("createThread") as { metadata: { id: string } }).metadata.id;
+  const b = (await call("createThread") as { metadata: { id: string } }).metadata.id;
+  const first = call("setMenuThread", a) as Snapshot;
+  expect(first).toMatchObject({ threadId: a, items: [
+    { label: "Sidebar " + a, command: "sidebar-fixture", location: "sidebar", enabled: true },
+    { label: "Composer", command: "composer-fixture", location: "composer", enabled: true },
+    { label: "Header", command: "header-fixture", location: "header", enabled: true },
+    { label: "Footer", command: "footer-fixture", location: "footer", enabled: true },
+  ], statuses: [{ id: "git", text: a }], widgets: [{ id: "project", title: "Project", lines: ["Initial line"], location: "sidebar" }] });
+  expect(first.items).toHaveLength(4);
+  expect(shell.contents.send).toHaveBeenLastCalledWith("pi:desktopActions", first);
+  const request = { threadId: a, revision: first.revision, command: "sidebar-fixture", location: "sidebar" };
+  const handler = shell.handlers.get("pi:runExtensionAction")!;
+  expect(() => handler({ sender: {}, senderFrame: shell.frame }, request)).toThrow("Untrusted IPC sender");
+  expect(() => call("runExtensionAction", { ...request, command: "sidebar-fixture args" })).toThrow();
+  expect(() => call("runExtensionAction", { ...request, location: "menu" })).toThrow();
+  const second = call("setMenuThread", b) as Snapshot;
+  expect(second.items[0]?.label).toBe("Sidebar " + b);
+  await call("runExtensionAction", request);
+  const again = call("setMenuThread", a) as Snapshot;
+  await call("runExtensionAction", request);
+  await call("runExtensionAction", { ...request, revision: again.revision, command: "menu-fixture" });
+  await call("runExtensionAction", { ...request, revision: again.revision, location: "composer" });
+  expect((await call("getThread", a) as { metadata: { title?: string } }).metadata.title).not.toBe("Sidebar fixture executed");
+  expect((await call("getThread", a) as { metadata: { title?: string } }).metadata.title).not.toBe("Menu fixture executed");
+  await call("deleteThread", a);
+  expect((call("setMenuThread", a) as Snapshot).items).toEqual([]);
+  await call("runExtensionAction", { ...request, revision: again.revision });
+  expect(call("setMenuThread", null)).toMatchObject({ items: [], statuses: [], widgets: [] });
+  await call("deleteThread", b);
+});
+
+it("updates and clears selected session text and delivers only live selected notifications", async () => {
+  type Snapshot = import("../shared/desktop-actions.js").DesktopActions;
+  const a = (await call("createThread") as { metadata: { id: string } }).metadata.id;
+  const b = (await call("createThread") as { metadata: { id: string } }).metadata.id;
+  const select = (id: string | null) => call("setMenuThread", id) as Snapshot;
+  const initial = select(a);
+  expect(initial.statuses).toEqual([{ id: "git", text: a }]);
+  expect(initial.widgets).toEqual([{ id: "project", title: "Project", lines: ["Initial line"], location: "sidebar" }]);
+  expect(shell.notificationShow).not.toHaveBeenCalled();
+  await call("sendMessage", b, { content: "/header-fixture" });
+  expect(shell.notificationShow).not.toHaveBeenCalled();
+  expect(select(a)).toEqual(initial);
+  const updatedB = select(b);
+  expect(updatedB.statuses).toEqual([{ id: "git", text: "Updated" }]);
+  expect(updatedB.widgets).toEqual([{ id: "project", title: "project", lines: ["Updated line"], location: "sidebar" }]);
+  expect(shell.notificationShow).not.toHaveBeenCalled();
+  const current = select(a);
+  await call("runExtensionAction", { threadId: a, revision: current.revision, command: "header-fixture", location: "header" });
+  expect(select(a)).toMatchObject({ statuses: updatedB.statuses, widgets: updatedB.widgets });
+  expect(shell.notificationCreate.mock.calls).toEqual([[{ title: "pi-desktop — warning", body: "Build complete" }], [{ title: "pi-desktop", body: "Default notice" }]]);
+  expect(shell.notificationShow).toHaveBeenCalledTimes(2);
+  expect((await call("getThread", a) as { metadata: { title: string } }).metadata.title).toBe("Header fixture executed");
+  shell.notificationSupported.mockReturnValueOnce(false).mockReturnValueOnce(false);
+  await call("sendMessage", a, { content: "/header-fixture" });
+  expect(shell.notificationShow).toHaveBeenCalledTimes(2);
+  await call("runExtensionAction", { threadId: a, revision: select(a).revision, command: "footer-fixture", location: "footer" });
+  expect(select(a)).toMatchObject({ statuses: [], widgets: [] });
+  expect((await call("getThread", a) as { metadata: { title: string } }).metadata.title).toBe("Footer fixture executed");
+  expect(select(b).statuses).toEqual(updatedB.statuses);
+  await call("deleteThread", b);
+  expect(select(b)).toMatchObject({ items: [], statuses: [], widgets: [] });
+  select(null);
+  await call("deleteThread", a);
+});
+
+it("supports multiple locations, explicit replacement, removal and widget moves without reviving stale actions", async () => {
+  type Snapshot = import("../shared/desktop-actions.js").DesktopActions;
+  type Item = { label?: string; enabled?: boolean; click?: () => void; submenu?: Item[] };
+  const menu = () => (shell.menu.buildFromTemplate.mock.calls.at(-1)?.[0] as Item[] | undefined)?.find(i => i.label === "Extensions")?.submenu ?? [];
+  const a = (await call("createThread") as { metadata: { id: string } }).metadata.id;
+  const b = (await call("createThread") as { metadata: { id: string } }).metadata.id;
+  const select = (id: string | null) => call("setMenuThread", id) as Snapshot;
+  const multi = (snapshot: Snapshot) => snapshot.items.filter(item => item.command === "multi-fixture");
+  const invoke = (command: string) => call("sendMessage", a, { content: "/" + command });
+  select(a);
+  await invoke("setup-multi");
+  const first = select(a);
+  expect(multi(first)).toEqual([
+    { command: "multi-fixture", label: "Multi", location: "sidebar", enabled: true },
+    { command: "multi-fixture", label: "Multi", location: "composer", enabled: true },
+    { command: "multi-fixture", label: "Multi", location: "header", enabled: true },
+    { command: "multi-fixture", label: "Multi", location: "footer", enabled: true },
+    { command: "multi-fixture", label: "Multi", location: "right-sidebar", enabled: true },
+  ]);
+  expect(first.widgets).toContainEqual({ id: "context", title: "context", lines: ["Context"], location: "composer" });
+  expect(menu().filter(item => item.label === "Multi")).toHaveLength(1);
+  const staleMenu = menu().find(item => item.label === "Multi")!.click!;
+  expect(multi(select(b))).toEqual([]);
+  expect(select(b).widgets.some(widget => widget.id === "context")).toBe(false);
+  select(a);
+  await invoke("update-multi");
+  const updated = select(a);
+  expect(multi(updated)).toEqual([
+    { command: "multi-fixture", label: "Retry", location: "sidebar", enabled: true },
+    { command: "multi-fixture", label: "Retry", location: "footer", enabled: true },
+    { command: "multi-fixture", label: "Retry", location: "right-sidebar", enabled: true },
+  ]);
+  expect(updated.widgets).toContainEqual({ id: "context", title: "context", lines: ["Moved"], location: "sidebar" });
+  expect(menu().some(item => item.label === "Multi" || item.label === "Retry")).toBe(false);
+  staleMenu();
+  await call("runExtensionAction", { threadId: a, revision: first.revision, command: "multi-fixture", location: "sidebar" });
+  await call("runExtensionAction", { threadId: a, revision: updated.revision, command: "multi-fixture", location: "composer" });
+  expect((await call("getThread", a) as { metadata: { title: string } }).metadata.title).not.toBe("Multi fixture executed");
+  await call("runExtensionAction", { threadId: a, revision: updated.revision, command: "multi-fixture", location: "right-sidebar" });
+  expect((await call("getThread", a) as { metadata: { title: string } }).metadata.title).toBe("Multi fixture executed");
+  await call("renameThread", a, "After execution");
+  await invoke("remove-multi");
+  const removed = select(a);
+  expect(multi(removed)).toEqual([]);
+  expect(removed.widgets.some(widget => widget.id === "context")).toBe(false);
+  await call("runExtensionAction", { threadId: a, revision: removed.revision, command: "multi-fixture", location: "footer" });
+  expect((await call("getThread", a) as { metadata: { title: string } }).metadata.title).toBe("After execution");
+  await invoke("multi-fixture");
+  expect((await call("getThread", a) as { metadata: { title: string } }).metadata.title).toBe("Multi fixture executed");
+  select(null);
+  await call("deleteThread", a);
+  await call("deleteThread", b);
+});
+
+it("scopes prompt templates and widget command buttons to the selected live session", async () => {
+  type Snapshot = import("../shared/desktop-actions.js").DesktopActions;
+  const a = (await call("createThread") as { metadata: { id: string } }).metadata.id;
+  const b = (await call("createThread") as { metadata: { id: string } }).metadata.id;
+  const select = (id: string | null) => call("setMenuThread", id) as Snapshot;
+  const invoke = (command: string) => call("sendMessage", a, { content: "/" + command });
+  const title = async () => (await call("getThread", a) as { metadata: { title: string } }).metadata.title;
+  select(a);
+  await invoke("setup-dashboard");
+  const first = select(a);
+  expect(first.prompts).toEqual([{ id: "review", label: "Review", text: "Review changes" }]);
+  expect(first.widgets).toContainEqual({ id: "dashboard", title: "dashboard", lines: ["Ready"], collapsible: true, location: "composer",
+    actions: [{ label: "Run", command: "widget-fixture", enabled: true }] });
+  expect(first.items.some(item => item.command === "widget-fixture")).toBe(false);
+  const request = { threadId: a, revision: first.revision, command: "widget-fixture", location: "composer", widgetId: "dashboard" };
+  expect(() => call("runExtensionAction", { ...request, widgetId: "bad id" })).toThrow();
+  expect(() => call("runExtensionAction", { ...request, location: "menu" })).toThrow();
+  await call("runExtensionAction", { ...request, location: "header" });
+  await call("runExtensionAction", { ...request, widgetId: "unknown" });
+  await call("runExtensionAction", { ...request, command: "menu-fixture" });
+  await call("runExtensionAction", { threadId: a, revision: first.revision, command: request.command, location: "composer" });
+  expect(await title()).not.toBe("Widget fixture executed");
+  expect(await title()).not.toBe("Menu fixture executed");
+  expect(select(b).prompts).toEqual([]);
+  expect(select(b).widgets.some(widget => widget.id === "dashboard")).toBe(false);
+  await call("runExtensionAction", request);
+  expect(await title()).not.toBe("Widget fixture executed");
+  const again = select(a);
+  await call("runExtensionAction", { ...request, revision: again.revision });
+  expect(await title()).toBe("Widget fixture executed");
+  await call("renameThread", a, "After widget execution");
+  await invoke("update-dashboard");
+  const updated = select(a);
+  expect(updated.prompts).toEqual([{ id: "review", label: "Retry", text: "Review again" }]);
+  expect(updated.widgets).toContainEqual({ id: "dashboard", title: "dashboard", lines: ["Updated"], location: "sidebar",
+    actions: [{ label: "Run", command: "widget-fixture", enabled: true }] });
+  await call("runExtensionAction", { ...request, revision: updated.revision });
+  await call("runExtensionAction", { ...request, location: "sidebar" });
+  expect(await title()).toBe("After widget execution");
+  for (const [location, line] of [["header", "Header"], ["footer", "Footer"], ["right-sidebar", "Right"]] as const) {
+    await invoke("move-dashboard-" + location);
+    const moved = select(a);
+    expect(moved.widgets).toContainEqual({ id: "dashboard", title: "dashboard", lines: [line], location,
+      actions: [{ label: "Run", command: "widget-fixture", enabled: true }] });
+    await call("runExtensionAction", { ...request, revision: moved.revision, location: "sidebar" });
+    expect(await title()).toBe("After widget execution");
+    await call("runExtensionAction", { ...request, revision: moved.revision, location });
+    expect(await title()).toBe("Widget fixture executed");
+    await call("renameThread", a, "After widget execution");
+  }
+  await invoke("remove-dashboard");
+  const removed = select(a);
+  expect(removed.prompts).toEqual([]);
+  expect(removed.widgets.some(widget => widget.id === "dashboard")).toBe(false);
+  await call("runExtensionAction", { ...request, revision: removed.revision, location: "sidebar" });
+  expect(await title()).toBe("After widget execution");
+  await invoke("setup-dashboard");
+  await call("deleteThread", a);
+  expect(select(a)).toMatchObject({ prompts: [], widgets: [] });
+  select(null);
+  await call("deleteThread", b);
+});
+
+it("allocates local native shortcuts to selected registered commands without overriding reserved keys", async () => {
+  type Item = { label?: string; enabled?: boolean; accelerator?: string; click?: () => void; submenu?: Item[] };
+  const menu = () => (shell.menu.buildFromTemplate.mock.calls.at(-1)?.[0] as Item[] | undefined)?.find(i => i.label === "Extensions")?.submenu ?? [];
+  const find = (label: string) => menu().find(item => item.label === label);
+  const a = (await call("createThread") as { metadata: { id: string } }).metadata.id;
+  const b = (await call("createThread") as { metadata: { id: string } }).metadata.id;
+  const invoke = (command: string) => call("sendMessage", a, { content: "/" + command });
+  call("setMenuThread", a);
+  await invoke("setup-shortcuts");
+  expect(find("Shortcut")).toMatchObject({ enabled: true, accelerator: "CmdOrCtrl+Shift+T" });
+  expect(find("Second shortcut")).toMatchObject({ enabled: true });
+  expect(find("Second shortcut")?.accelerator).toBeUndefined();
+  expect(menu().map(item => item.label)).toEqual([a, "Shortcut", "Second shortcut"]);
+  const stale = find("Shortcut")!.click!;
+  call("setMenuThread", b);
+  expect(menu().map(item => item.label)).toEqual([b]);
+  stale();
+  expect((await call("getThread", a) as { metadata: { title: string } }).metadata.title).not.toBe("Shortcut fixture executed");
+  call("setMenuThread", a);
+  await invoke("update-shortcuts");
+  expect(find("Shortcut")).toBeUndefined();
+  expect(find("Shortcut moved")?.accelerator).toBe("CmdOrCtrl+Shift+K");
+  expect(find("Second shortcut")?.accelerator).toBe("CmdOrCtrl+Shift+T");
+  stale();
+  expect((await call("getThread", a) as { metadata: { title: string } }).metadata.title).not.toBe("Shortcut fixture executed");
+  const removed = find("Shortcut moved")!.click!;
+  await invoke("remove-shortcuts");
+  expect(find("Shortcut moved")).toBeUndefined();
+  expect(find("Second without shortcut")?.accelerator).toBeUndefined();
+  expect(find("Second without shortcut")?.enabled).toBe(true);
+  removed();
+  expect((await call("getThread", a) as { metadata: { title: string } }).metadata.title).not.toBe("Shortcut fixture executed");
+  await call("deleteThread", a);
+  expect(menu()).toEqual([]);
+  call("setMenuThread", null);
+  await call("deleteThread", b);
 });

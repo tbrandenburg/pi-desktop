@@ -17,7 +17,7 @@ beforeEach(() => {
   writeFileSync(join(root, "package.json"), JSON.stringify({ dependencies: {
     "@assistant-ui/react": "0.15.38", "@assistant-ui/react-pi": "0.0.35",
   }}));
-  manifest = { upstream: { repository: "assistant-ui/assistant-ui", commit: "a".repeat(40),
+  manifest = { upstream: { repository: "assistant-ui/assistant-ui", commit: "a".repeat(40), packageCommit: "b".repeat(40),
     reactTag: "@assistant-ui/react@0.15.38", packageTag: "@assistant-ui/react-pi@0.0.35" },
     files: [{ path, upstreamPath: "thread.tsx", upstreamBlob: blob, approvedPatches: [] }] };
 });
@@ -35,6 +35,10 @@ describe("assistant-ui source drift", () => {
     expect(() => checkLocal(root, manifest)).toThrow(/Untracked copied source/);
     manifest.files[0].approvedPatches = [{ name: "workaround" }];
     expect(() => checkLocal(root, manifest)).toThrow(/Local upstream patches/);
+  });
+  it("requires a separately pinned Pi release commit", () => {
+    delete manifest.upstream.packageCommit;
+    expect(() => checkLocal(root, manifest)).toThrow();
   });
   it("rejects package tag mismatch and changed or missing upstream paths", () => {
     manifest.upstream.reactTag = "@assistant-ui/react@0.15.37";
