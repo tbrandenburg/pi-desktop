@@ -61,6 +61,7 @@ function App() {
             <ExtensionActions location="header" />
           </header>
           <ExtensionWidgets location="header" />
+          <ExtensionApps location="header" />
           {error && <div role="alert" className="flex items-center justify-between gap-2 border-b p-2 text-destructive">
             <span>{authError ? "Configure an API key to use this model." : error}</span>
             <div className="flex shrink-0 gap-1">
@@ -69,15 +70,17 @@ function App() {
             </div>
           </div>}
           <div className="flex min-h-0 flex-1">
-            <aside className="pi-desktop-sidebar shrink-0 overflow-auto border-r p-2"><ThreadList /><ExtensionActions location="sidebar" /><ExtensionWidgets location="sidebar" /></aside>
+            <aside className="pi-desktop-sidebar shrink-0 overflow-auto border-r p-2"><ThreadList /><ExtensionActions location="sidebar" /><ExtensionWidgets location="sidebar" /><ExtensionApps location="sidebar" /></aside>
             <main className="pi-desktop-main flex min-w-0 flex-1 flex-col">
               <div className="min-h-0 flex-1"><AuthUi.Provider value={{ revision: authRevision, report: reportAuthError }}><Thread components={threadComponents} /></AuthUi.Provider></div>
               <ExtensionWidgets location="composer" />
+              <ExtensionApps location="composer" />
               <HostUi />
             </main>
             <RightSidebar />
           </div>
           <ExtensionWidgets location="footer" />
+          <ExtensionApps location="footer" />
           <DesktopFooter />
         </div>
         <ApiKeyDialog target={authTarget} onClose={() => setAuthTarget(undefined)} onChanged={() => {
@@ -192,19 +195,33 @@ function ExtensionWidgets({ location }: { location: WidgetLocation }) {
   </section>;
 }
 
+// Every existing widget surface mounts the same app component, with a host-owned
+// height budget for horizontal strips. No container or SDK load when empty.
+function ExtensionApps({ location }: { location: WidgetLocation }) {
+  const snapshot = useContext(ActionsUi);
+  const apps = snapshot?.apps.filter(app => app.location === location);
+  if (!snapshot?.threadId || !apps?.length) return null;
+  const threadId = snapshot.threadId;
+  return <section aria-label={locationNames[location] + " applications"} data-app-location={location}
+    className={isSidebar(location) ? "flex min-w-0 flex-col gap-2" : `flex min-w-0 shrink-0 gap-2 overflow-auto border-y px-3 py-1 ${location === "composer" ? "max-h-[20vh]" : "max-h-[15vh]"}`}>
+    <Suspense fallback={<p role="status" className="text-xs">Loading application…</p>}>
+      {apps.map(app => <NativeAppView key={threadId + ":" + app.version} threadId={threadId} app={app} />)}
+    </Suspense>
+  </section>;
+}
+
 function RightSidebar() {
   const snapshot = useContext(ActionsUi);
   const [collapsed, setCollapsed] = useState(false);
   if (!snapshot?.items.some(item => item.location === "right-sidebar")
-    && !snapshot?.widgets.some(widget => widget.location === "right-sidebar") && !snapshot?.app) return null;
+    && !snapshot?.widgets.some(widget => widget.location === "right-sidebar")
+    && !snapshot?.apps.some(app => app.location === "right-sidebar")) return null;
   return <aside aria-label="Right sidebar" className={`pi-desktop-right-sidebar min-w-0 shrink-0 overflow-auto border-l p-2 ${collapsed ? "w-auto" : "w-64 max-w-[25%]"}`}>
     <Button variant="ghost" size="sm" aria-expanded={!collapsed}
       aria-label={collapsed ? "Show right sidebar" : "Hide right sidebar"}
       onClick={() => setCollapsed(value => !value)}>{collapsed ? "‹" : "Hide panel ›"}</Button>
     {!collapsed && <><ExtensionActions location="right-sidebar" /><ExtensionWidgets location="right-sidebar" />
-      {snapshot?.threadId && snapshot.app && <Suspense fallback={<p role="status" className="text-xs">Loading application…</p>}>
-        <NativeAppView key={snapshot.threadId + ":" + snapshot.app.version} threadId={snapshot.threadId} app={snapshot.app} />
-      </Suspense>}</>}
+      <ExtensionApps location="right-sidebar" /></>}
   </aside>;
 }
 
