@@ -146,7 +146,13 @@ try {
     await mkdir(join(dirs.agent, "extensions"));
     await writeFile(join(dirs.agent, "extensions", "menu-fixture.ts"), `export default function(pi) {
       pi.registerCommand("menu-fixture", { handler: async () => pi.setSessionName("Menu fixture executed") });
-      pi.on("session_start", () => pi.events.emit("pi-desktop:menu", { label: "Test action", command: "menu-fixture" }));
+      pi.registerCommand("sidebar-fixture", { handler: async () => pi.setSessionName("Sidebar fixture executed") });
+      pi.registerCommand("composer-fixture", { handler: async () => pi.setSessionName("Composer fixture executed") });
+      pi.on("session_start", () => {
+        pi.events.emit("pi-desktop:menu", { label: "Test action", command: "menu-fixture" });
+        pi.events.emit("pi-desktop:menu", { label: "Sidebar action", command: "sidebar-fixture", location: "sidebar" });
+        pi.events.emit("pi-desktop:menu", { label: "Composer action", command: "composer-fixture", location: "composer" });
+      });
     }`);
     await copyFile(fileURLToPath(new URL("./proof-confirm.ts", import.meta.url)), join(dirs.agent, "extensions", "proof-confirm.ts"));
     await mkdir(join(dirs.agent, "prompts"));
@@ -401,6 +407,13 @@ try {
     await page.waitForFunction(async id => (await window.pi.client.getThread(id)).metadata.title === "Menu fixture executed", thread.id);
     assert.equal(fixture.requests.length, beforeMenu, "Menu command must not invoke a model");
     await screenshot("07a-extension-menu");
+    const sidebarAction = page.getByRole("button", { name: "Sidebar action", exact: true });
+    await sidebarAction.click({ timeout });
+    await page.waitForFunction(async id => (await window.pi.client.getThread(id)).metadata.title === "Sidebar fixture executed", thread.id);
+    await page.getByLabel("Extension actions", { exact: true }).selectOption("composer-fixture", { timeout });
+    await page.waitForFunction(async id => (await window.pi.client.getThread(id)).metadata.title === "Composer fixture executed", thread.id);
+    assert.equal(fixture.requests.length, beforeMenu, "Sidebar and composer commands must not invoke a model");
+    await screenshot("07b-extension-actions");
   }
   await close();
   await launch(dirs.other);
