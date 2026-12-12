@@ -1,0 +1,46 @@
+import { expect, it, vi } from "vitest";
+import { createGuestHost } from "./app-guest";
+it("uses the MCP Apps handshake and only dispatches valid initialized requests", async () => {
+  const post = vi.fn(), resize = vi.fn(), callTool = vi.fn(async () => ({ content: [] }));
+  const handle = createGuestHost({ theme: "dark", hasTools: true, post, resize, callTool });
+  const call = { jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "refresh", arguments: { days: 7 } } };
+  await handle(call);
+  expect(callTool).not.toHaveBeenCalled();
+  await handle({ jsonrpc: "2.0", id: 1, method: "ui/initialize" });
+  expect(post).toHaveBeenLastCalledWith(expect.objectContaining({ result: expect.objectContaining({ protocolVersion: "2026-01-26", hostCapabilities: { serverTools: {} } }) }));
+  await handle({ jsonrpc: "2.0", method: "ui/notifications/initialized" });
+  await handle(call);
+  expect(callTool).toHaveBeenCalledWith("refresh", '{"days":7}');
+  expect(post).toHaveBeenLastCalledWith({ jsonrpc: "2.0", id: 2, result: { content: [] } });
+  await handle({ ...call, params: { name: "refresh", arguments: [] } });
+  expect(callTool).toHaveBeenCalledTimes(1);
+  await handle({ jsonrpc: "2.0", method: "ui/notifications/size-changed", params: { height: 10000 } });
+  expect(resize).toHaveBeenCalledWith(800);
+});
+it("does not expose serverTools for a standalone view; unknown messages are not forwarded", async () => {
+  const post = vi.fn(), callTool = vi.fn(async () => { throw Error("secret"); });
+  const handle = createGuestHost({ theme: "light", hasTools: false, post, resize: vi.fn(), callTool });
+  await handle({ jsonrpc: "2.0", id: 1, method: "ui/initialize" });
+  expect(post).toHaveBeenLastCalledWith(expect.objectContaining({ result: expect.objectContaining({ hostCapabilities: {} }) }));
+  await handle({ jsonrpc: "2.0", method: "ui/notifications/initialized" });
+  await handle({ jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "secret" } });
+  expect(callTool).not.toHaveBeenCalled();
+  await handle({ jsonrpc: "2.0", id: 3, method: "ui/open-link" });
+  expect(post).toHaveBeenLastCalledWith(expect.objectContaining({ error: { code: -32601, message: "Method not found" } }));
+});
+it("serializes guest calls and returns fixed errors", async () => {
+  const post = vi.fn();
+  let reject!: (reason: Error) => void;
+  const callTool = vi.fn(() => new Promise<Record<string, unknown>>((_resolve, fail) => { reject = fail; }));
+  const handle = createGuestHost({ theme: "light", hasTools: true, post, resize: vi.fn(), callTool });
+  await handle({ jsonrpc: "2.0", id: 1, method: "ui/initialize" });
+  await handle({ jsonrpc: "2.0", method: "ui/notifications/initialized" });
+  const call = { jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "refresh" } };
+  const pending = handle(call);
+  await handle({ ...call, id: 3 });
+  expect(callTool).toHaveBeenCalledTimes(1);
+  expect(post).toHaveBeenLastCalledWith({ jsonrpc: "2.0", id: 3, error: { code: -32001, message: "Tool not available" } });
+  reject(new Error("private details"));
+  await pending;
+  expect(post).toHaveBeenLastCalledWith({ jsonrpc: "2.0", id: 2, error: { code: -32000, message: "Request failed" } });
+});
