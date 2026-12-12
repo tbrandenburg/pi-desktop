@@ -1,7 +1,7 @@
-# Desktop command contributions
+# Desktop extension contributions
 
 A normal Pi extension can opt into the desktop's native Extensions menu,
-sidebar or composer.
+sidebar, composer, header or footer.
 Register a Pi command, then emit the following event in `session_start`:
 
 ```ts
@@ -14,8 +14,9 @@ pi.events.emit("pi-desktop:menu", {
 Omit `location` (or use `"menu"`) for the native Extensions menu. Use
 `location: "sidebar"` for a button below the thread list, or
 `location: "composer"` for an item in the compact Extensions selector next
-to the model picker. Each command may contribute once; the first valid
-registration wins. Empty extension sections are hidden.
+to the model picker. Use `"header"` or `"footer"` for compact command selectors
+in the desktop header or status bar. Each command may contribute once; the first
+valid registration wins. Empty extension sections are hidden.
 
 The command is the name of an existing extension command, without a leading
 slash or arguments. The label is plain text (1–120 characters). Command names
@@ -26,6 +27,50 @@ Only the selected live Pi session's contributions appear on any surface. A saved
 has not yet been opened by the adapter has no contributions. Commands are
 disabled during an agent run. Activating a contribution invokes the native command in that
 session, not a model prompt. The event is harmless in the Pi CLI.
+
+## Status and sidebar widgets
+
+Extensions can also publish dynamic, plain-text information with Pi events:
+
+```ts
+pi.events.emit("pi-desktop:status", {
+  id: "git",
+  text: "main · 3 modified",
+});
+pi.events.emit("pi-desktop:widget", {
+  id: "project",
+  title: "Project status",
+  lines: ["Build: successful", "Tests: 104 passed"],
+});
+```
+
+Emit again with the same ID to replace a contribution. Remove it with
+`{ id: "git", text: null }` or `{ id: "project", lines: null }` respectively.
+Widget titles are optional (default to the ID). IDs use the same syntax as
+command names; choose extension-specific IDs to avoid collisions. Each live
+session may hold up to 16 statuses and 16 widgets. Status text is limited
+to 160 characters, widget titles to 120 and widgets to 1–12 lines of up to
+240 characters each. Text is trimmed, control characters are rejected and
+invalid payloads are ignored. Only the selected session is displayed, even
+during agent runs; nothing is persisted or replayed after shutdown.
+
+## Notifications
+
+```ts
+pi.events.emit("pi-desktop:notify", {
+  message: "Build completed",
+  type: "info",
+});
+```
+
+The optional type is `"info"` (default), `"warning"` or `"error"`.
+Messages are plain text (1–240 characters). Notifications use the operating
+system's notification service when supported, only at emission time from the
+selected live session. They are not queued or replayed, and have no actions.
+
+These are desktop-specific events, not overrides of native Pi TUI APIs.
+They are harmless in the Pi CLI. No custom HTML, JavaScript, React components
+or terminal widget factories are transported to the renderer.
 
 Install extensions through Pi as usual and restart pi-desktop to load changes.
 Project-local extensions remain subject to Pi project trust. No desktop-specific

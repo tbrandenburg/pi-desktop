@@ -148,10 +148,24 @@ try {
       pi.registerCommand("menu-fixture", { handler: async () => pi.setSessionName("Menu fixture executed") });
       pi.registerCommand("sidebar-fixture", { handler: async () => pi.setSessionName("Sidebar fixture executed") });
       pi.registerCommand("composer-fixture", { handler: async () => pi.setSessionName("Composer fixture executed") });
+      pi.registerCommand("header-fixture", { handler: async () => {
+        pi.events.emit("pi-desktop:status", { id: "git", text: "main · updated" });
+        pi.events.emit("pi-desktop:widget", { id: "project", title: "Project status", lines: ["Build: successful"] });
+        pi.setSessionName("Header fixture executed");
+      } });
+      pi.registerCommand("footer-fixture", { handler: async () => {
+        pi.events.emit("pi-desktop:status", { id: "git", text: null });
+        pi.events.emit("pi-desktop:widget", { id: "project", lines: null });
+        pi.setSessionName("Footer fixture executed");
+      } });
       pi.on("session_start", () => {
         pi.events.emit("pi-desktop:menu", { label: "Test action", command: "menu-fixture" });
         pi.events.emit("pi-desktop:menu", { label: "Sidebar action", command: "sidebar-fixture", location: "sidebar" });
         pi.events.emit("pi-desktop:menu", { label: "Composer action", command: "composer-fixture", location: "composer" });
+        pi.events.emit("pi-desktop:menu", { label: "Header action", command: "header-fixture", location: "header" });
+        pi.events.emit("pi-desktop:menu", { label: "Footer action", command: "footer-fixture", location: "footer" });
+        pi.events.emit("pi-desktop:status", { id: "git", text: "main · ready" });
+        pi.events.emit("pi-desktop:widget", { id: "project", title: "Project status", lines: ["Build: pending"] });
       });
     }`);
     await copyFile(fileURLToPath(new URL("./proof-confirm.ts", import.meta.url)), join(dirs.agent, "extensions", "proof-confirm.ts"));
@@ -414,11 +428,26 @@ try {
     await page.waitForFunction(async id => (await window.pi.client.getThread(id)).metadata.title === "Composer fixture executed", thread.id);
     assert.equal(fixture.requests.length, beforeMenu, "Sidebar and composer commands must not invoke a model");
     await screenshot("07b-extension-actions");
+    await page.getByLabel("Extension status", { exact: true }).getByText("main · ready", { exact: true }).waitFor({ timeout });
+    await page.getByLabel("Sidebar widgets", { exact: true }).getByText("Build: pending", { exact: true }).waitFor({ timeout });
+    await page.getByLabel("Header extension actions", { exact: true }).selectOption("header-fixture", { timeout });
+    await page.waitForFunction(async id => (await window.pi.client.getThread(id)).metadata.title === "Header fixture executed", thread.id);
+    await page.getByLabel("Extension status", { exact: true }).getByText("main · updated", { exact: true }).waitFor({ timeout });
+    await page.getByLabel("Sidebar widgets", { exact: true }).getByText("Build: successful", { exact: true }).waitFor({ timeout });
+    await screenshot("07c-extension-surfaces");
+    await page.getByLabel("Footer extension actions", { exact: true }).selectOption("footer-fixture", { timeout });
+    await page.waitForFunction(async id => (await window.pi.client.getThread(id)).metadata.title === "Footer fixture executed", thread.id);
+    await page.getByText("main · updated", { exact: true }).waitFor({ state: "hidden", timeout });
+    await page.getByLabel("Sidebar widgets", { exact: true }).waitFor({ state: "hidden", timeout });
+    assert.equal(fixture.requests.length, beforeMenu, "Header and footer commands must not invoke a model");
   }
   await close();
   await launch(dirs.other);
   if (!live) await expectAppearance("system");
   assert.deepEqual(await page.evaluate(() => window.pi.client.listThreads()), []);
+  assert.equal(await page.locator(".pi-desktop-footer").count(), 0);
+  assert.equal(await page.getByLabel("Sidebar widgets", { exact: true }).count(), 0);
+  assert.equal(await page.getByLabel("Header extension actions", { exact: true }).count(), 0);
   const denied = await page.evaluate(async id => {
     try { await window.pi.client.getThread(id); return false; }
     catch (e) { return String(e).includes("Thread not in selected workspace"); }
