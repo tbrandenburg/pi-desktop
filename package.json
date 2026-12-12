@@ -61,6 +61,8 @@
     "@earendil-works/pi-agent-core": "1.7.0",
     "@earendil-works/pi-ai": "1.7.0",
     "@earendil-works/pi-coding-agent": "1.7.0",
+    "@modelcontextprotocol/core": "2.5.0",
+    "@modelcontextprotocol/ext-apps": "2.1.0",
     "assistant-stream": "0.3.60",
     "class-variance-authority": "^0.7.1",
     "cmdk": "^1.1.1",
