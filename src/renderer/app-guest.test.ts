@@ -22,6 +22,9 @@ function fixture(hasTools = true, callTool = vi.fn(async (_name: string, _args: 
     const response = await reply(1);
     expect(response).toMatchObject({ result: { protocolVersion: "2026-01-26", hostCapabilities: hasTools ? { serverTools: {} } : {} } });
     deliver({ method: "ui/notifications/initialized" });
+    // The SDK dispatches notifications asynchronously. Drain that event's
+    // microtasks before sending the next message, as browser postMessage does.
+    await new Promise<void>(resolve => setImmediate(resolve));
     return response;
   };
   const call = (id: number, args: unknown = { days: 7 }) => deliver({ id, method: "tools/call", params: { name: "refresh", arguments: args } });
