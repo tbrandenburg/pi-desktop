@@ -108,6 +108,29 @@ this tool. Prompt templates only insert drafts. Nothing is persisted across
 session shutdown. To opt out, add `"-builtin:live-ui"` to the native Pi
 `extensions` setting and restart pi-desktop.
 
+### Scope and programmable extensions
+
+Live UI is a model-callable adapter to existing desktop contribution
+primitives, not a general-purpose UI specification or an interoperability
+protocol such as AG-UI. It does not replace the native Pi extension API.
+
+For programmable behavior, write a normal Pi TypeScript extension using
+Pi's tools, commands and lifecycle events. It can update native widgets and
+status in response to events, attach registered command actions, contribute
+shortcuts and send notifications. The agent can help author such an extension;
+review its code and load it only from a trusted source. Native extensions
+execute with the Pi process's OS permissions, not inside a renderer sandbox.
+
+Today, restart pi-desktop to load new or changed extension files. Native
+in-session resource reload is tracked in [#357](https://github.com/tbrandenburg/pi-desktop/issues/357)
+and depends on [upstream adapter support](https://github.com/assistant-ui/assistant-ui/issues/11302).
+Reload would activate normal extensions through the existing lifecycle; it
+would not expand the graphical component vocabulary. Arbitrary React/HTML
+widgets, charts and custom forms are not supported by this contribution API.
+Consider established rich-UI standards such as MCP Apps separately when a
+concrete requirement justifies them; do not extend Live UI into a custom UI
+language.
+
 ## Status and text widgets
 
 Extensions can also publish dynamic, plain-text information with Pi events:
