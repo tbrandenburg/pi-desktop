@@ -55,6 +55,8 @@ beforeAll(async () => {
   await Promise.all([workspace, other, agentDir].map(p => mkdir(p, { recursive: true })));
   await mkdir(join(agentDir, "extensions"));
   await writeFile(join(agentDir, "extensions", "menu-fixture.ts"), `export default function(pi) {
+    pi.registerCommand("theme-fixture", { handler: async () => pi.events.emit("pi-desktop:theme", { id: "theme", light: { "--color-background-primary": "#f0e0d0" }, dark: { "--color-background-primary": "#182132" } }) });
+    pi.registerCommand("remove-theme-fixture", { handler: async () => pi.events.emit("pi-desktop:theme", { id: "theme", remove: true }) });
     pi.registerCommand("app-fixture", { handler: async () => pi.events.emit("pi-desktop:app", { id: "proof", location: "right-sidebar", html: "<h1>Proof</h1>", tools: { refresh: () => ({ content: [{ type: "text", text: "Ready" }] }) } }) });
     pi.registerCommand("menu-fixture", { handler: async () => pi.setSessionName("Menu fixture executed") });
     pi.registerCommand("shortcut-fixture", { handler: async () => pi.setSessionName("Shortcut fixture executed") });
@@ -598,4 +600,24 @@ it("preserves app leases on subframe and same-document navigation; revokes them 
   expect((call("setMenuThread", threadId) as import("../shared/desktop-actions.js").DesktopActions).apps).toEqual(snapshot.apps);
   call("setMenuThread", null);
   await call("deleteThread", threadId);
+});
+
+it("isolates contributed themes to the selected live Pi session and clears them on removal", async () => {
+  type Snapshot = import("../shared/desktop-actions.js").DesktopActions;
+  const a = (await call("createThread") as { metadata: { id: string } }).metadata.id;
+  const b = (await call("createThread") as { metadata: { id: string } }).metadata.id;
+  const select = (id: string | null) => call("setMenuThread", id) as Snapshot;
+  select(a);
+  await call("sendMessage", a, { content: "/theme-fixture" });
+  expect(select(a).theme).toEqual({ id: "theme", light: { "--color-background-primary": "#f0e0d0" }, dark: { "--color-background-primary": "#182132" } });
+  expect(select(b).theme).toBeUndefined();
+  expect(select(null).theme).toBeUndefined();
+  expect(select(a).theme?.id).toBe("theme");
+  await call("sendMessage", a, { content: "/remove-theme-fixture" });
+  expect(select(a).theme).toBeUndefined();
+  await call("sendMessage", a, { content: "/theme-fixture" });
+  await call("deleteThread", a);
+  expect(select(a).theme).toBeUndefined();
+  select(null);
+  await call("deleteThread", b);
 });
