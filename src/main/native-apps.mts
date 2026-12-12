@@ -24,9 +24,10 @@ const deny = (): never => { throw new Error(APP_DENIED); };
 export function createNativeApps() {
   const frames = createFrames();
   let version = 0;
+  let opening = 0;
   let mounted: Mounted | undefined;
   const busy = new WeakSet<App>();
-  const clear = () => { mounted = undefined; frames.clear(); };
+  const clear = () => { opening++; mounted = undefined; frames.clear(); };
   const change = (current: NativeAppState, raw: unknown): NativeAppState => {
     const parsed = contribution.safeParse(raw);
     if (!parsed.success || parsed.data.id.startsWith("live-ui:")) return current;
@@ -37,15 +38,24 @@ export function createNativeApps() {
       html: value.html, tools: value.tools ?? {} };
   };
   const descriptor = (app: App): NativeApp => ({ id: app.id, title: app.title, version: app.version });
-  const open = (threadId: string, app: NativeAppState, wantedVersion: number, generation: number) => {
-    if (!app || app.version !== wantedVersion || generation !== frames.generation()) return deny();
+  // Reserve before asynchronous ownership verification; only the newest eligible open can commit.
+  const beginOpen = (app: NativeAppState, wantedVersion: number) =>
+    app?.version === wantedVersion ? ++opening : undefined;
+  const open = (threadId: string, app: NativeAppState, wantedVersion: number, ticket: number | undefined) => {
+    if (!app || app.version !== wantedVersion || ticket !== opening) return deny();
     clear();
     const url = frames.add(threadId, app.html);
     mounted = { threadId, app, url };
     return { url, hasTools: Object.keys(app.tools).length > 0 };
   };
   const release = (threadId: string, url: string) => {
-    if (mounted?.threadId === threadId && mounted.url === url) clear();
+    if (mounted?.threadId === threadId && mounted.url === url) {
+      mounted = undefined;
+      frames.release(threadId, url);
+    }
+  };
+  const revokeDocument = (url: string) => {
+    if (mounted?.url === url) release(mounted.threadId, url);
   };
   const call = async (threadId: string, url: string, app: NativeAppState, idle: () => boolean, name: string, raw: string) => {
     const frame = mounted;
@@ -64,5 +74,5 @@ export function createNativeApps() {
     } catch { throw new Error("Request failed"); }
     finally { busy.delete(frame.app); }
   };
-  return { frames, clear, change, descriptor, open, release, call };
+  return { frames, clear, change, descriptor, beginOpen, open, release, revokeDocument, call };
 }
