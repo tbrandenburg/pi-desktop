@@ -27,6 +27,9 @@ export function readGuestAppearance(root = document.documentElement): GuestAppea
   const css = getComputedStyle(root);
   const variables = Object.fromEntries(Object.entries(themeProperties).map(([key, [property]]) =>
     [key, css.getPropertyValue(property).trim()]));
+  // Native Tailwind typography defaults; no separate typography palette.
+  variables["--font-text-sm-size"] = css.getPropertyValue("--text-sm").trim() || "0.875rem";
+  variables["--font-weight-medium"] = css.getPropertyValue("--font-weight-medium").trim() || "500";
   // Upstream radius-md is derived from radius-lg. Use its same formula.
   variables["--border-radius-md"] = "max(0px, calc(" + variables["--border-radius-lg"] + " - 2px))";
   return {
