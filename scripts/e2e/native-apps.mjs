@@ -118,12 +118,19 @@ try {
   const afterReload=await iframe().getAttribute("src");
   assert.notEqual(afterReload,beforeReload);
   await shot("04-reloaded");
-  await prompt("/remove-app-fixture");
+  const beforeCommands=fixture.requests.length;
+  const actions=page.getByLabel("Extension actions",{exact:true});
+  await actions.selectOption("remove-app-fixture",{timeout});
   await iframe().waitFor({state:"detached",timeout});
   await released(afterReload);
   await shot("05-removed");
-  await prompt("/restore-app-fixture");
+  await actions.selectOption("restore-app-fixture",{timeout});
   await ready();
+  assert.equal(fixture.requests.length,beforeCommands,"Native app lifecycle commands must not call the model");
+  await page.locator(".aui-composer-cancel").waitFor({state:"hidden",timeout});
+  // A real subsequent model turn proves that the conversation is still usable.
+  await prompt("E2E_NATIVE_APP after restore","Native app verified.");
+  assert.equal(fixture.requests.length,beforeCommands+1);
   const beforeDelete=await iframe().getAttribute("src");
   await page.evaluate(id=>window.pi.client.deleteThread(id),thread.id);
   await released(beforeDelete);
