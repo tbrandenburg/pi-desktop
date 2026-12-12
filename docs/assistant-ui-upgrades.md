@@ -10,7 +10,7 @@ Both run as independent CI checks on PRs and main pushes. The maintainer should 
 ## Upgrade procedure
 
 1. Confirm published package versions and peer compatibility. Fetch the exact upstream release tags; do not copy from `main` or the moving live registry.
-2. Review upstream differences; update the exact npm pins and lockfile, the copied files and `docs/assistant-ui-source.json` together. The manifest records paths, commit, release tags and the original Git blob ID. React and Pi tags must share the selected commit; if future release tags diverge, review compatibility and the provenance rule explicitly.
+2. Review upstream differences; update the exact npm pins and lockfile, the copied files and `docs/assistant-ui-source.json` together. The manifest records paths, both exact release commits, release tags and the original Git blob IDs. Both release trees must independently match every recorded blob, even if the commits differ. For React 0.15.40 and Pi adapter 0.0.36, the React tag is four commits ahead of the Pi tag; all 36 copied blobs are identical in both release trees. The Pi adapter declares React ^0.15.22 and Pi >=0.80.8; exercise compatibility with the pinned Pi 1.7.0 in CI before merging. Do not accept divergent registry trees without a separate reviewed provenance change.
 3. Keep application wiring outside the vendor directory; do not patch copied components. Preserve the upstream license.
 4. Run both drift checks, `npm ci`, `npm run check`, `make audit`, `make test`, `npm run probe`, and the packaged smoke; inspect fresh screenshots and exercise authenticated chat when upgrading the runtime.
 

@@ -1,9 +1,10 @@
 {
   "upstream": {
     "repository": "assistant-ui/assistant-ui",
-    "commit": "d640d5107d1e12d90047768d2bc6ff6ffbfd0e4b",
-    "packageTag": "@assistant-ui/react-pi@0.0.35",
-    "reactTag": "@assistant-ui/react@0.15.38"
+    "commit": "49576871e4c83e55296ea9513da8532d8b50f76b",
+    "packageCommit": "db677e5ef2186fea84d9a91ee79b257e3d32ddb4",
+    "packageTag": "@assistant-ui/react-pi@0.0.36",
+    "reactTag": "@assistant-ui/react@0.15.40"
   },
   "files": [
     {
@@ -21,7 +22,13 @@
     {
       "path": "src/renderer/upstream/components/assistant-ui/elements/attachment.aui.tsx",
       "upstreamPath": "packages/ui/src/components/react/assistant-ui/elements/attachment.aui.tsx",
-      "upstreamBlob": "d480ad03fa208b4a681cdef84f1836a801819226",
+      "upstreamBlob": "985d30f3427a39f6a3a1c6e3bd98cc9fc42dacbd",
+      "approvedPatches": []
+    },
+    {
+      "path": "src/renderer/upstream/components/assistant-ui/elements/attachment.shared.tsx",
+      "upstreamPath": "packages/ui/src/components/react/assistant-ui/elements/attachment.shared.tsx",
+      "upstreamBlob": "a98c8f649fff78709a8603438f9c2e7005849b2d",
       "approvedPatches": []
     },
     {
@@ -39,37 +46,43 @@
     {
       "path": "src/renderer/upstream/components/assistant-ui/elements/follow-up-suggestions.aui.tsx",
       "upstreamPath": "packages/ui/src/components/react/assistant-ui/elements/follow-up-suggestions.aui.tsx",
-      "upstreamBlob": "38689e74f97e2481631ec7c4c00ce4af9138162e",
+      "upstreamBlob": "14d82c48bc550c6bf20494cba36f62cb92c57e3e",
       "approvedPatches": []
     },
     {
       "path": "src/renderer/upstream/components/assistant-ui/elements/image.tsx",
       "upstreamPath": "packages/ui/src/components/react/assistant-ui/elements/image.tsx",
-      "upstreamBlob": "f2c55d86566546c29fec95f8f9527bc4b41d3a32",
+      "upstreamBlob": "84695a33aa7c34cd755a0439c80aab2658289ea6",
       "approvedPatches": []
     },
     {
       "path": "src/renderer/upstream/components/assistant-ui/elements/markdown-text.tsx",
       "upstreamPath": "packages/ui/src/components/react/assistant-ui/elements/markdown-text.tsx",
-      "upstreamBlob": "6c2397a0d700eeafaa62e8fd2f396e21ecde3dab",
+      "upstreamBlob": "d14cbed918ef1cfdf19404b704872c7309586006",
       "approvedPatches": []
     },
     {
       "path": "src/renderer/upstream/components/assistant-ui/elements/media-player.tsx",
       "upstreamPath": "packages/ui/src/components/react/assistant-ui/elements/media-player.tsx",
-      "upstreamBlob": "0fc755fb6f3c41086fbc45618f04e8823d10c450",
+      "upstreamBlob": "9d414504726815b3f07c5c0b27d10f011376948f",
+      "approvedPatches": []
+    },
+    {
+      "path": "src/renderer/upstream/components/assistant-ui/elements/model-selector.shared.tsx",
+      "upstreamPath": "packages/ui/src/components/react/assistant-ui/elements/model-selector.shared.tsx",
+      "upstreamBlob": "97dd7031727212b44e12f50d9334792ffec2355e",
       "approvedPatches": []
     },
     {
       "path": "src/renderer/upstream/components/assistant-ui/elements/model-selector.tsx",
       "upstreamPath": "packages/ui/src/components/react/assistant-ui/elements/model-selector.tsx",
-      "upstreamBlob": "8945e089663bc422e2bcb05d74efb69b4866e756",
+      "upstreamBlob": "24a9286f503be6b2806883c8d80342dabe252d86",
       "approvedPatches": []
     },
     {
       "path": "src/renderer/upstream/components/assistant-ui/elements/reasoning.aui.tsx",
       "upstreamPath": "packages/ui/src/components/react/assistant-ui/elements/reasoning.aui.tsx",
-      "upstreamBlob": "0feeadc53502f25f500ac2a48360998e80f93dfd",
+      "upstreamBlob": "afed99f897530559b7861c754b219a5db265b935",
       "approvedPatches": []
     },
     {
@@ -81,31 +94,31 @@
     {
       "path": "src/renderer/upstream/components/assistant-ui/elements/surfaces.tsx",
       "upstreamPath": "packages/ui/src/components/react/assistant-ui/elements/surfaces.tsx",
-      "upstreamBlob": "2e88172482c5b870b7b74fec3008388f77da66aa",
+      "upstreamBlob": "9502a35dabec622a0fabcad7bc1da34c36fa6728",
       "approvedPatches": []
     },
     {
       "path": "src/renderer/upstream/components/assistant-ui/elements/thread-list.aui.tsx",
       "upstreamPath": "packages/ui/src/components/react/assistant-ui/elements/thread-list.aui.tsx",
-      "upstreamBlob": "d09062e53c12427b7bae3959567ebe3f77fc3b19",
+      "upstreamBlob": "332a85d3da8c3d17f81fa6fc44d66d19748abf6a",
       "approvedPatches": []
     },
     {
       "path": "src/renderer/upstream/components/assistant-ui/elements/thread.aui.tsx",
       "upstreamPath": "packages/ui/src/components/react/assistant-ui/elements/thread.aui.tsx",
-      "upstreamBlob": "3fca1bbbf53434623e48d06eb35a8732429896bf",
+      "upstreamBlob": "053789a41492f8fa6513a5f0b42d90023e834c33",
       "approvedPatches": []
     },
     {
       "path": "src/renderer/upstream/components/assistant-ui/elements/tool-fallback.aui.tsx",
       "upstreamPath": "packages/ui/src/components/react/assistant-ui/elements/tool-fallback.aui.tsx",
-      "upstreamBlob": "8fbdb910a6f4f1e2bbd470a3956e260c04ee8e57",
+      "upstreamBlob": "1cd12fce0364dbef55774be2a268244367448ba5",
       "approvedPatches": []
     },
     {
       "path": "src/renderer/upstream/components/assistant-ui/elements/tool-group.aui.tsx",
       "upstreamPath": "packages/ui/src/components/react/assistant-ui/elements/tool-group.aui.tsx",
-      "upstreamBlob": "8ae8a2307d36cf9784e8b67da90e69b79f16bed3",
+      "upstreamBlob": "7fdfbcfe71dee7c9fe47f5cde27a7ab2c1d5ac32",
       "approvedPatches": []
     },
     {

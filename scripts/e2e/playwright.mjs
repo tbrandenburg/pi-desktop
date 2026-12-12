@@ -343,9 +343,9 @@ try {
       ["E2E_DENY", "Deny", "Denial recorded."], ["E2E_APPROVE", "Allow", "Approval recorded."],
     ]) {
       await send(prompt);
-      const approval = page.locator('[data-slot="tool-fallback-approval"]');
-      await approval.waitFor({ timeout });
-      assert.match(await approval.innerText(), /Allow fixture tool/);
+      // The approval shell can mount before the asynchronous host request is projected.
+      const approval = page.locator('[data-slot="tool-fallback-approval"]').filter({ hasText: /Allow fixture tool/ });
+      await approval.getByText(/Proof approval\s+Allow fixture tool\?/).waitFor({ state: "visible", timeout });
       const before = fixture.requests.length;
       await screenshot("03-" + button.toLowerCase() + "-pending");
       await approval.getByRole("button", { name: button, exact: true }).click();
@@ -423,6 +423,14 @@ try {
   console.error(error);
   if (fixture?.failures.length) console.error("Fixture errors:", fixture.failures);
   process.exitCode = 1;
+  // A failed assertion may leave a tool waiting for approval, which can block
+  // graceful shutdown. Terminate only this test-owned Electron child after
+  // collecting diagnostics; the successful path still closes normally.
+  if (app) {
+    app.process().kill("SIGKILL");
+    app = undefined;
+    page = undefined;
+  }
 } finally {
   try { await close(); } finally {
     await fixture?.close();

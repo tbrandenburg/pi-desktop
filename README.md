@@ -12,7 +12,7 @@
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![Node](https://img.shields.io/badge/node-%3E%3D22.19-brightgreen)](.nvmrc)
 [![Pi](https://img.shields.io/badge/Pi-1.7.0-blue)](https://github.com/earendil-works/pi)
-[![assistant-ui](https://img.shields.io/badge/assistant--ui-0.15.38-blue)](https://github.com/assistant-ui/assistant-ui)
+[![assistant-ui](https://img.shields.io/badge/assistant--ui-0.15.40-blue)](https://github.com/assistant-ui/assistant-ui)
 [![Electron](https://img.shields.io/badge/electron-45-9feaf9?logo=electron&logoColor=black)](package.json)
 [![PRs Welcome](https://img.shields.io/badge/PRs-welcome-brightgreen.svg)](CONTRIBUTING.md)
 
