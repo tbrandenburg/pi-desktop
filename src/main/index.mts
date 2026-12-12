@@ -127,6 +127,8 @@ async function start(workspace: string, save: (update: Preferences) => void) {
   // Initial parent-driven iframe load is allowed; a guest document cannot navigate itself.
   win.webContents.on("will-frame-navigate", details => {
     if (details.frame?.url.startsWith(APP_SCHEME + ":") || details.initiator?.url.startsWith(APP_SCHEME + ":")) {
+      if (details.frame?.url) desktopMenu.revokeAppDocument(details.frame.url);
+      if (details.initiator?.url) desktopMenu.revokeAppDocument(details.initiator.url);
       details.preventDefault();
     }
   });
