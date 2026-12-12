@@ -23,6 +23,26 @@ jobs:
           cache: npm
       - run: npm ci
       - run: make audit
+      - name: Generate integration lockfile in a disposable directory
+        run: |
+          work=$(mktemp -d)
+          cp package.json package-lock.json "$work/"
+          (cd "$work" && npm install --package-lock-only --ignore-scripts --no-audit --no-fund --save-exact @modelcontextprotocol/ext-apps@2.1.0 @modelcontextprotocol/core@2.5.0)
+          mkdir -p e2e-artifacts/integration-lock
+          cp "$work/package.json" "$work/package-lock.json" e2e-artifacts/integration-lock/
+          node --input-type=module <<'JS'
+          import fs from 'node:fs';
+          import crypto from 'node:crypto';
+          const old = JSON.parse(fs.readFileSync('package-lock.json','utf8'));
+          const raw = fs.readFileSync('e2e-artifacts/integration-lock/package-lock.json','utf8');
+          const next = JSON.parse(raw);
+          console.log('LOCK_ROOT ' + JSON.stringify(Object.fromEntries(Object.entries(next).filter(([k])=>k!=='packages'))));
+          console.log('LOCK_SHA256 ' + crypto.createHash('sha256').update(raw).digest('hex'));
+          console.log('LOCK_ORDER ' + JSON.stringify(Object.keys(next.packages).filter(k=>!(k in old.packages))));
+          for (const [k,v] of Object.entries(next.packages)) if (JSON.stringify(v)!==JSON.stringify(old.packages[k])) console.log('LOCK_CHANGE '+JSON.stringify([k,v]));
+          for (const k of Object.keys(old.packages)) if (!(k in next.packages)) console.log('LOCK_DELETE '+JSON.stringify(k));
+          JS
+          rm -rf "$work"
       - name: Pack unchanged native app baseline
         run: npm run pack -- --publish never
       - name: Resolve and bundle test-only candidates
