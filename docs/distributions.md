@@ -51,7 +51,13 @@ assistant-ui selectors are not a desktop compatibility contract.
 Keep branding assets local and build-time only. Review CSS and assets as trusted
 distribution source, preserve visible controls, and check light and dark modes.
 There is no runtime stylesheet loader, custom React plugin API, new resource
-schema, or change to the renderer's CSP. The official build retains its existing
+schema, or change to the renderer's CSP. Effective supported CSS variables are
+also projected into native graphical apps using the official MCP Apps host
+style vocabulary. A distribution can optionally ship a trusted native Pi
+extension contributing validated session-specific design tokens (see
+[Design system contributions](extensions.md#design-system-contributions)).
+Runtime overrides are limited to that selected session; removal restores the
+build-time cascade. Light/dark remains controlled by the user. The official build retains its existing
 appearance.
 
 ## Desktop data directory and upgrades

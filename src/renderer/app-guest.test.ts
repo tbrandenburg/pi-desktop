@@ -2,15 +2,16 @@ import { expect, it, vi } from "vitest";
 import "./app-bridge-config";
 import { JSONRPCMessageSchema } from "@modelcontextprotocol/core";
 import { createGuestHost } from "./app-guest";
+import type { GuestAppearance } from "./desktop-theme";
 import { createFrameTransport, type FrameTransport } from "./app-frame-transport";
 
-function fixture(hasTools = true, callTool = vi.fn(async (_name: string, _args: string): Promise<Record<string, unknown>> => ({ content: [] }))) {
+function fixture(hasTools = true, callTool = vi.fn(async (_name: string, _args: string): Promise<Record<string, unknown>> => ({ content: [] })), styles?: GuestAppearance["styles"]) {
   const post = vi.fn<FrameTransport["send"]>(async () => {});
   const transport: FrameTransport = {
     start: async () => {}, send: post, close: async () => { transport.onclose?.(); },
   };
   const resize = vi.fn();
-  const host = createGuestHost({ theme: "dark", hasTools, transport, callTool, resize });
+  const host = createGuestHost({ theme: "dark", styles, hasTools, transport, callTool, resize });
   const deliver = (message: Record<string, unknown>) => transport.onmessage?.(JSONRPCMessageSchema.parse({ jsonrpc: "2.0", ...message }));
   const reply = async (id: number) => {
     await vi.waitFor(() => expect(post.mock.calls.some(([m]) => "id" in m && m.id === id)).toBe(true));
@@ -113,4 +114,31 @@ it("frame transport accepts only the current opaque source and strips private er
   await transport.send({ jsonrpc: "2.0", id: 1, result: {} });
   expect(target.postMessage).toHaveBeenCalledTimes(1);
   expect(onmessage).toHaveBeenCalledTimes(1);
+});
+
+it("publishes standard styles at handshake, catches up pre-initialization changes, updates without reconnecting and stops after close", async () => {
+  const appearance = (theme: "light" | "dark", color: string): GuestAppearance => ({
+    theme, styles: { variables: { "--color-background-primary": color } as NonNullable<NonNullable<GuestAppearance["styles"]>["variables"]> },
+  });
+  const initial = appearance("dark", "#112233"), next = appearance("light", "#faf6ee"), changed = appearance("dark", "#202830");
+  const f = fixture(true, undefined, initial.styles);
+  const notifications = () => f.post.mock.calls.map(([m]) => m).filter(m => "method" in m && m.method === "ui/notifications/host-context-changed");
+  try {
+    await f.host.ready;
+    f.host.setAppearance(next);
+    expect(notifications()).toEqual([]);
+    const response = await f.initialize();
+    expect(response).toMatchObject({ result: { hostContext: initial } });
+    await vi.waitFor(() => expect(notifications()).toHaveLength(1));
+    expect(notifications()[0]).toMatchObject({ params: next });
+    f.host.setAppearance(changed);
+    await vi.waitFor(() => expect(notifications()).toHaveLength(2));
+    expect(notifications()[1]).toMatchObject({ params: changed });
+    f.host.setAppearance(changed);
+    f.call(10);
+    expect(await f.reply(10)).toMatchObject({ result: { content: [] } });
+    expect(notifications()).toHaveLength(2);
+  } finally { await f.host.close(); }
+  f.host.setAppearance(next);
+  expect(notifications()).toHaveLength(2);
 });

@@ -3,22 +3,29 @@ import { AppBridge } from "@modelcontextprotocol/ext-apps/app-bridge";
 import { CallToolResultSchema } from "@modelcontextprotocol/core";
 import { APP_DENIED } from "../shared/native-apps.js";
 import type { FrameTransport } from "./app-frame-transport";
+import type { GuestAppearance } from "./desktop-theme";
 
 const failure = (message: string, code: number) => Object.assign(new Error(message), { code });
 
 /** Official MCP Apps protocol, restricted to explicitly authorized host callbacks. */
 export function createGuestHost(options: {
   theme: "light" | "dark";
+  styles?: GuestAppearance["styles"];
   hasTools: boolean;
   transport: FrameTransport;
   callTool(name: string, args: string): Promise<Record<string, unknown>>;
   resize(height: number): void;
 }) {
+  let appearance: GuestAppearance = { theme: options.theme, ...(options.styles ? { styles: options.styles } : {}) };
+  const context = () => ({ ...appearance, platform: "desktop" as const, displayMode: "inline" as const, availableDisplayModes: ["inline" as const] });
   const bridge = new AppBridge(null, { name: "pi-desktop", version: "1" },
     options.hasTools ? { serverTools: {} } : {},
-    { hostContext: { theme: options.theme, platform: "desktop", displayMode: "inline", availableDisplayModes: ["inline"] } });
+    { hostContext: context() });
   let initialized = false, busy = false, active = true;
-  bridge.oninitialized = () => { initialized = !!bridge.getAppVersion(); };
+  bridge.oninitialized = () => {
+    initialized = !!bridge.getAppVersion();
+    if (active && initialized) bridge.setHostContext(context());
+  };
   bridge.onsizechange = ({ height }) => {
     if (active && initialized && typeof height === "number" && Number.isFinite(height))
       options.resize(Math.min(800, Math.max(40, height)));
@@ -38,5 +45,10 @@ export function createGuestHost(options: {
     } finally { busy = false; }
   };
   const ready = bridge.connect(options.transport);
-  return { ready, close: async () => { active = false; initialized = false; await ready.catch(() => {}); await bridge.close(); } };
+  return { ready,
+    setAppearance(next: GuestAppearance) {
+      appearance = next;
+      if (active && initialized) bridge.setHostContext(context());
+    },
+    close: async () => { active = false; initialized = false; await ready.catch(() => {}); await bridge.close(); } };
 }
