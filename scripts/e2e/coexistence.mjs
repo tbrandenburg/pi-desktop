@@ -9,7 +9,7 @@ import { fileURLToPath } from "node:url";
 import { createRequire } from "node:module";
 import { _electron as electron } from "playwright";
 import { startFixture } from "./provider-fixture.mjs";
-const { listPackage } = createRequire(import.meta.url)("@electron/asar");
+const { listPackage, extractFile } = createRequire(import.meta.url)("@electron/asar");
 
 const out = resolve(process.env.E2E_OUTPUT_DIR ?? "e2e-artifacts", "coexistence");
 const root = await mkdtemp(join(tmpdir(), "pi-desktop-coexistence-"));
@@ -33,6 +33,8 @@ const released = async url => {
   assert.fail("Lease not released: " + url);
 };
 const requested = [];
+const eagerChunks = () => page.evaluate(source => [...document.querySelectorAll("script[src], link[href]")]
+  .map(el => el.getAttribute("src") ?? el.getAttribute("href")).filter(url => new RegExp(source).test(url)), lazyChunk.source);
 const loadedLazy = () => [...requested];
 const prompt = async (text, answer) => {
   await page.getByRole("textbox", { name: "Message input" }).fill(text);
@@ -79,6 +81,15 @@ try {
   const shipped = listPackage(resolve("release/linux-unpacked/resources/app.asar"));
   assert(!shipped.some(path => /native-app-fixture|mcp-apps-fixture|scripts[\\/]e2e/.test(path)), "Test fixtures must not be bundled");
   for (const name of ["native-app", "mcp-app-frame", "guest-frame"]) assert(shipped.some(path => path.includes(name + "-")), name + " must be a lazy chunk");
+  // Build-output analysis: the entry chunk and document reference the lazy chunks only through dynamic import().
+  const archive = resolve("release/linux-unpacked/resources/app.asar");
+  const html = extractFile(archive, "dist-renderer/index.html").toString();
+  const entryPath = shipped.find(path => /dist-renderer[\\/]assets[\\/]index-[^/\\]+\.js$/.test(path));
+  assert(entryPath, "Entry chunk not found");
+  const entry = extractFile(archive, entryPath.replace(/^[\\/]/, "")).toString();
+  assert(!/(?:native-app|mcp-app-frame|guest-frame)-/.test(html), "index.html must not preload a lazy chunk");
+  assert(!/\bfrom\s*["'`]\.\/(?:native-app|mcp-app-frame|guest-frame)-/.test(entry), "The entry chunk must not statically import a lazy chunk");
+  assert.equal([...entry.matchAll(/import\(`\.\/(?:native-app|mcp-app-frame)-/g)].length, 2, "Both app views are dynamic imports");
   await writeFile(join(dirs["user-data"], "preferences.json"), JSON.stringify({ dismissSecurityNotice: true, theme: "dark" }));
   await mkdir(join(dirs.agent, "extensions"));
   await copyFile(fileURLToPath(new URL("./native-app-fixture.ts", import.meta.url)), join(dirs.agent, "extensions", "native-app-fixture.ts"));
@@ -95,15 +106,21 @@ try {
   app = await electron.launch({ executablePath: resolve("release/linux-unpacked/pi-desktop"),
     args: [dirs.workspace, "--user-data-dir=" + dirs["user-data"], "--disable-gpu", ...(process.env.E2E_ELECTRON_ARGS?.split(" ").filter(Boolean) ?? [])],
     colorScheme: null, chromiumSandbox: false, env, timeout: 45000 });
+  // Runtime request log (attached as early as Playwright allows); the build-output analysis above is the startup guarantee.
+  const watch = win => {
+    win.on("request", request => { if (lazyChunk.test(request.url())) requested.push(request.url()); });
+    win.on("pageerror", error => errors.push(error.message));
+  };
+  app.on("window", watch);
+  app.windows().forEach(watch);
   page = await app.firstWindow({ timeout: 45000 });
-  page.on("pageerror", error => errors.push(error.message));
-  page.on("request", request => { if (lazyChunk.test(request.url())) requested.push(request.url()); });
   if (process.env.E2E_ELECTRON_ARGS) await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setContentSize(1100, 760));
   await page.getByRole("textbox", { name: "Message input" }).waitFor({ timeout });
 
   // No graphical app yet: even with the experimental flag on, no renderer chunk may load.
   assert.equal(await page.evaluate(() => typeof window.pi.mcpApps), "object");
   assert.deepEqual(await loadedLazy(), [], "The AppBridge renderer must load only on demand");
+  assert.deepEqual(await eagerChunks(), [], "No lazy chunk may be a script or preload of the clean desktop");
   await shot("01-clean");
 
   // One live session: inline MCP app in the conversation plus the native sidebar app.
@@ -185,6 +202,7 @@ try {
   await released(before.native.url);
   await released(before.mcp.url);
   assert.deepEqual(await loadedLazy(), [], "A reloaded clean desktop must again not load the renderer");
+  assert.deepEqual(await eagerChunks(), []);
   await open("E2E_MCP_APP");
   const after = { native: await nativeReady(), mcp: await mcpReady() };
   assert.notEqual(after.native.url, before.native.url);

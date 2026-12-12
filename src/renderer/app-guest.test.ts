@@ -4,6 +4,12 @@ import { JSONRPCMessageSchema } from "@modelcontextprotocol/core";
 import { createGuestHost } from "./app-guest";
 import { createFrameTransport, type FrameTransport } from "./app-frame-transport";
 
+const drain = () => new Promise<void>(resolve => {
+  const channel = new MessageChannel();
+  channel.port1.onmessage = () => { channel.port1.close(); channel.port2.close(); resolve(); };
+  channel.port2.postMessage(null);
+});
+
 function fixture(hasTools = true, callTool = vi.fn(async (_name: string, _args: string): Promise<Record<string, unknown>> => ({ content: [] })), extra: Partial<Parameters<typeof createGuestHost>[0]> = {}) {
   const post = vi.fn<FrameTransport["send"]>(async () => {});
   const transport: FrameTransport = {
@@ -24,11 +30,7 @@ function fixture(hasTools = true, callTool = vi.fn(async (_name: string, _args: 
     deliver({ method: "ui/notifications/initialized" });
     // The SDK dispatches notifications asynchronously. Drain that event's
     // microtasks before sending the next message, as browser postMessage does.
-    await new Promise<void>(resolve => {
-      const channel = new MessageChannel();
-      channel.port1.onmessage = () => { channel.port1.close(); channel.port2.close(); resolve(); };
-      channel.port2.postMessage(null);
-    });
+    await drain();
     return response;
   };
   const call = (id: number, args: unknown = { days: 7 }) => deliver({ id, method: "tools/call", params: { name: "refresh", arguments: args } });
@@ -49,7 +51,7 @@ it("uses the official handshake, bounds sizing and rejects calls before initiali
     f.call(3, []);
     expect(await f.reply(3)).toHaveProperty("error");
     f.call(4, { value: "x".repeat(16385) });
-    expect(await f.reply(4)).toHaveProperty("error");
+    expect(await f.reply(4)).toMatchObject({ error: { code: -32602, message: "Invalid arguments" } });
     expect(f.callTool).toHaveBeenCalledTimes(1);
     f.deliver({ method: "ui/notifications/size-changed", params: { width: 100, height: 10000 } });
     await vi.waitFor(() => expect(f.resize).toHaveBeenCalledWith(800));
@@ -126,16 +128,16 @@ it("conversation mode: delivers context once after the handshake, allows bounded
     await f.initialize();
     expect(onInitialized).toHaveBeenCalledOnce();
     f.deliver({ method: "ui/notifications/initialized" });
-    await new Promise(done => setTimeout(done, 20));
+    await drain();
     expect(onInitialized).toHaveBeenCalledOnce();
     f.call(2, { v: "x".repeat(20_000) });
     f.call(3);
     await vi.waitFor(() => expect(callTool).toHaveBeenCalledTimes(2));
     f.call(4);
     expect(await f.reply(4)).toMatchObject({ error: { message: "Tool not available" } });
-    f.call(5, { v: "x".repeat(40_001) });
-    expect(await f.reply(5)).toHaveProperty("error");
     release.forEach(done => done());
     expect(await f.reply(2)).toHaveProperty("result");
+    f.call(5, { v: "x".repeat(40_001) });
+    expect(await f.reply(5)).toMatchObject({ error: { code: -32602, message: "Invalid arguments" } });
   } finally { await f.host.close(); }
 });

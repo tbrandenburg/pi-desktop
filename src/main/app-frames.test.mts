@@ -15,15 +15,16 @@ it("serves only opaque document leases, and drops only owned frames", async () =
   const next = frames.add("first", "<p>new</p>");
   const generation = frames.generation();
   frames.dropThread("first");
-  expect(frames.generation()).toBeGreaterThan(generation);
+  expect(frames.generation()).toBe(generation);
   expect(frames.serve(next).status).toBe(404);
   expect(frames.serve(other).status).toBe(200);
   frames.clear();
+  expect(frames.generation()).toBeGreaterThan(generation);
   expect(frames.size()).toBe(0);
   expect(frames.serve(other).status).toBe(404);
 });
 
-it("revokes a navigated document by URL regardless of thread and invalidates in-flight loads", () => {
+it("revokes a navigated document by URL regardless of thread and leaves unrelated state alone", () => {
   const frames = createFrames();
   const url = frames.add("first", "<p>first</p>");
   const keep = frames.add("first", "<p>keep</p>");
@@ -31,9 +32,9 @@ it("revokes a navigated document by URL regardless of thread and invalidates in-
   frames.revoke(url + "#fragment");
   expect(frames.serve(url).status).toBe(404);
   expect(frames.serve(keep).status).toBe(200);
-  expect(frames.generation()).toBeGreaterThan(generation);
-  const unchanged = frames.generation();
+  expect(frames.generation()).toBe(generation);
   frames.revoke("file:///etc/passwd");
   frames.revoke(url);
-  expect(frames.generation()).toBe(unchanged);
+  expect(frames.has("first")).toBe(true);
+  expect(frames.has("other")).toBe(false);
 });

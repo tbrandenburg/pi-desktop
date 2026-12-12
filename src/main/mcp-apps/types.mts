@@ -13,5 +13,4 @@ export interface AppsLink {
 
 /** Fixed guest-facing failures; server and main error text never reaches the guest. */
 export class AppError extends Error {}
-export { MCP_APP_DENIED as DENIED } from "../../shared/mcp-apps.js";
 export const FAILED = "Request failed";

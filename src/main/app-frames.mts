@@ -24,19 +24,19 @@ export function createFrames() {
       const token = tokenOf(url);
       if (token && frames.get(token)?.threadId === threadId) frames.delete(token);
     },
-    /** Bumped whenever frames are dropped, so in-flight loads can tell they went stale. */
+    /** Bumped when every frame is cleared (renderer reload), so in-flight loads can tell they went stale. */
     generation: () => generation,
     dropThread(threadId: string) {
-      generation++;
       for (const [token, frame] of frames) if (frame.threadId === threadId) frames.delete(token);
     },
     /** A navigated guest document has lost its lease, whichever thread loaded it. */
     revoke(url: string) {
       const token = tokenOf(url);
-      if (token && frames.delete(token)) generation++;
+      if (token) frames.delete(token);
     },
     clear: () => { generation++; frames.clear(); },
     size: () => frames.size,
+    has: (threadId: string) => [...frames.values()].some(frame => frame.threadId === threadId),
     serve(url: string) {
       const token = tokenOf(url);
       const frame = token ? frames.get(token) : undefined;
@@ -48,4 +48,3 @@ export function createFrames() {
     },
   };
 }
-export type Frames = ReturnType<typeof createFrames>;

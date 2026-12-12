@@ -56,10 +56,11 @@ Rejected options: patching `@earendil-works/pi-coding-agent` or react-pi with `p
 - Exposure (`hidden`, `enabled`) is read from the server config when the transport is created. The desktop blocks `/mcp`, and `mcp.json` is read at session start, so exposure cannot change in place; any change takes effect on a new session or reconnect.
 - Tool lists are staged page by page and replace the live visibility map only after the last page arrives; a failed or partial refresh keeps the previous map. Batched JSON-RPC from Pi is rejected.
 - Result binding fails closed (no app) for identical concurrent calls and for calls whose `tool_result` lacks `details.server`/`details.tool`. Unmatched results are discarded at `agent_end`, so a call that never produced a `tool_result` cannot make a later turn's identical call ambiguous; within one agent run the buffer is bounded (32).
-- Guests see only fixed errors: `-32001 Tool not available`, `-32000 Request failed`, `-32602 Invalid tool name`. Main-side logging is a fixed string plus the JSON-RPC error code, never server or HTTP error text.
+- Guests see only fixed errors: `-32001 Tool not available`, `-32000 Request failed`, `-32602 Invalid arguments` (empty or over-long name, oversized arguments) and `-32601 Method not found`. Main-side logging is a fixed string plus the JSON-RPC error code, never server or HTTP error text.
 - Teardown semantics: a renderer reload or crash drops only frames; a session's links and calls are released only on Pi `session_shutdown`, thread deletion or app quit. A load in flight across a reload, drop or shutdown is discarded (frame generation guard).
 - Apps render for live turns in the running session. Reopened sessions show the stock tool card (captured results are in memory, at most 100 per session).
-- Host-initiated requests are capped at 8 pending per connection with a 30 s timeout; all are rejected when the connection closes.
+- Host-initiated requests are capped at 8 pending per server connection with a 30 s timeout; all are rejected when the connection closes. The per-frame guest concurrency cap (8) is separate, so two apps of one server can starve each other's requests; that fails closed ("Request failed").
+- App tool calls require the thread to have a mounted MCP frame lease (checked per thread, not per tool call): a revoked, released, reloaded or left frame can no longer call tools. A guest navigation, a reload or a thread switch therefore ends its call ability, not only its document.
 - Pi still declares `app`-only tools to the model when their exposure is `direct` or `deferred`; calls to them are blocked at the transport.
 - No fullscreen/pip, `ui/message`, `ui/update-model-context`, `ui/open-link` or `resources/read` for guests.
 

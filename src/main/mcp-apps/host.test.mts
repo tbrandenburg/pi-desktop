@@ -76,7 +76,60 @@ it("given a renderer reload when frames are cleared then live sessions keep link
   const { url } = await call("loadResource", { threadId: "thread-1", toolCallId: "call-1", uri: "ui://demo/a" }) as { url: string };
   host.clearFrames();
   expect(host.frames.serve(url).status).toBe(404);
-  expect(await call("callTool", { threadId: "thread-1", toolCallId: "call-1", name: "bump" })).toEqual({ content: [] });
+  const bump = { threadId: "thread-1", toolCallId: "call-1", name: "bump" };
+  await expect(call("callTool", bump)).rejects.toThrow("not available to apps");
+  await call("loadResource", { threadId: "thread-1", toolCallId: "call-1", uri: "ui://demo/a" });
+  expect(await call("callTool", bump)).toEqual({ content: [] });
+});
+
+it("given a revoked or released lease when the app calls a tool then the call is refused", async () => {
+  const { host, call } = setup();
+  const bump = { threadId: "thread-1", toolCallId: "call-1", name: "bump" };
+  const { url } = await call("loadResource", { threadId: "thread-1", toolCallId: "call-1", uri: "ui://demo/a" }) as { url: string };
+  expect(await call("callTool", bump)).toEqual({ content: [] });
+  host.frames.revoke(url);
+  await expect(call("callTool", bump)).rejects.toThrow("not available to apps");
+});
+
+it("given a load in flight on one thread when another thread is dropped then the unrelated load still completes", async () => {
+  const { host, call } = setup();
+  const session = host.sessions.get("thread-1")!;
+  const real = session.readApp.bind(session);
+  let release!: () => void;
+  session.readApp = async (...args) => { await new Promise<void>(resolve => { release = resolve; }); return real(...args); };
+  const loading = call("loadResource", { threadId: "thread-1", toolCallId: "call-1", uri: "ui://demo/a" });
+  await vi.waitFor(() => expect(release).toBeTypeOf("function"));
+  host.sessions.set("thread-9", createAppsSession());
+  host.frames.add("thread-9", "<p>x</p>");
+  host.drop("thread-9");
+  release();
+  const { url } = await loading as { url: string };
+  expect(host.frames.serve(url).status).toBe(200);
+});
+
+it("given a late shutdown of a replaced same-id session when it fires then the live successor keeps its state", async () => {
+  const host = createAppsHost();
+  const hooks = async () => {
+    const handlers = new Map<string, (event: unknown, ctx: unknown) => void>();
+    const { extension } = await host.session();
+    extension({ on: (name: string, fn: (event: unknown, ctx: unknown) => void) => handlers.set(name, fn) } as never);
+    return handlers;
+  };
+  const ctx = { sessionManager: { getSessionId: () => "same" } };
+  const event = { toolCallId: "x", input: {}, details: {} };
+  const old = await hooks(), fresh = await hooks();
+  old.get("tool_result")!(event, ctx);
+  const first = host.sessions.get("same");
+  fresh.get("tool_result")!(event, ctx);
+  const live = host.sessions.get("same");
+  expect(live).not.toBe(first);
+  const url = host.frames.add("same", "<p>live</p>");
+  old.get("session_shutdown")!({}, ctx);
+  expect(host.sessions.get("same")).toBe(live);
+  expect(host.frames.serve(url).status).toBe(200);
+  fresh.get("session_shutdown")!({}, ctx);
+  expect(host.sessions.has("same")).toBe(false);
+  expect(host.frames.serve(url).status).toBe(404);
 });
 
 it("given an authorized thread when another thread's tool call id is used then it is rejected", async () => {
@@ -84,6 +137,7 @@ it("given an authorized thread when another thread's tool call id is used then i
   host.sessions.set("thread-2", createAppsSession());
   const owned2 = setup("thread-2");
   owned2.host.sessions.set("thread-2", createAppsSession());
+  owned2.host.frames.add("thread-2", "<p>x</p>");
   await expect(owned2.call("callTool", { threadId: "thread-2", toolCallId: "call-1", name: "bump" })).rejects.toThrow("Unknown MCP app tool call");
   await expect(call("loadResource", { threadId: "thread-2", toolCallId: "call-1", uri: "ui://demo/a" })).rejects.toThrow("Thread not in selected workspace");
 });
@@ -112,7 +166,8 @@ it("given a released or dropped thread when its old tool call id is used then re
 });
 
 it("given oversized tool arguments from a guest when forwarded then the bridge rejects them before the server", async () => {
-  const { call } = setup();
+  const { host, call } = setup();
+  host.frames.add("thread-1", "<p>x</p>");
   await expect(call("callTool", { threadId: "thread-1", toolCallId: "call-1", name: "bump", arguments: { big: "x".repeat(100_001) } })).rejects.toThrow("Arguments too large");
   expect(await call("callTool", { threadId: "thread-1", toolCallId: "call-1", name: "bump", arguments: { ok: "x".repeat(1000) } })).toEqual({ content: [] });
 });

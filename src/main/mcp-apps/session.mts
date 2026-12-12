@@ -1,4 +1,5 @@
-import { APP_MIME, AppError, DENIED, FAILED, type AppsLink, type ToolMeta } from "./types.mjs";
+import { MCP_APP_DENIED } from "../../shared/mcp-apps.js";
+import { APP_MIME, AppError, FAILED, type AppsLink, type ToolMeta } from "./types.mjs";
 
 export interface ToolCallRecord { server: string; tool: string; uri: string; input: Record<string, unknown>; result: Record<string, unknown> }
 interface Pending { server: string; tool: string; args: string; result: Record<string, unknown> }
@@ -81,7 +82,7 @@ export function createAppsSession() {
       const { link } = find(toolCallId);
       const meta: ToolMeta | undefined = link.tools.get(name);
       // Stricter than the spec default: only tools that explicitly list `app` are guest-callable.
-      if (!meta?.explicitApp || link.hidden(name)) throw new AppError(DENIED);
+      if (!meta?.explicitApp || link.hidden(name)) throw new AppError(MCP_APP_DENIED);
       return publicResult(await link.request("tools/call", { name, arguments: args ?? {} }).catch(failed) as Record<string, unknown>);
     },
     /** Full teardown (Pi session shutdown, thread deletion, app quit). Never call it for a renderer reload. */

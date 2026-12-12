@@ -1,7 +1,7 @@
 import type { ExtensionFactory, McpTransportFactory } from "@earendil-works/pi-coding-agent";
 import type { IpcMainInvokeEvent } from "electron";
 import { z } from "zod";
-import { MCP_APPS_FLAG } from "../../shared/mcp-apps.js";
+import { MCP_APPS_FLAG, MCP_APP_DENIED } from "../../shared/mcp-apps.js";
 import { AppError, FAILED } from "./types.mjs";
 import { createFrames } from "../app-frames.mjs";
 import { createAppsSession, type AppsSession } from "./session.mjs";
@@ -16,8 +16,12 @@ interface Deps { ipc: IpcLike; assertSender(event: IpcMainInvokeEvent): void; ow
 export function createAppsHost() {
   const frames = createFrames();
   const sessions = new Map<string, AppsSession>();
-  const drop = (threadId: string) => {
-    sessions.get(threadId)?.dispose();
+  // A late shutdown of a replaced same-id session must not clear its live successor.
+  const drop = (threadId: string, closing?: AppsSession) => {
+    closing?.dispose();
+    const current = sessions.get(threadId);
+    if (closing && current !== closing) return;
+    current?.dispose();
     sessions.delete(threadId);
     frames.dropThread(threadId);
   };
@@ -42,7 +46,7 @@ export function createAppsHost() {
           session.onToolResult(event);
         });
         pi.on("agent_end", () => session.clearPending());
-        pi.on("session_shutdown", (_event, ctx) => { drop(ctx.sessionManager.getSessionId()); });
+        pi.on("session_shutdown", (_event, ctx) => { drop(ctx.sessionManager.getSessionId(), session); });
       };
       return { createTransport, extension };
     },
@@ -66,15 +70,19 @@ export function createAppsHost() {
       handle("loadResource", base.extend({ uri: z.string().startsWith("ui://").max(2048) }).strict(), async input => {
         const live = session(input.threadId), generation = frames.generation();
         const app = await live.readApp(input.toolCallId, input.uri);
-        // A reload, drop or shutdown during the read must not leave a frame nobody can release.
+        // A reload, or a drop of this thread, during the read must not leave a frame nobody can release.
         if (generation !== frames.generation() || sessions.get(input.threadId) !== live) throw new AppError(FAILED);
         return { url: frames.add(input.threadId, app.html), input: app.input, result: app.result };
       });
       handle("callTool", base.extend({ name: id, arguments: z.record(z.string(), z.unknown()).refine(args => JSON.stringify(args).length <= 100_000, "Arguments too large").optional() }).strict(),
-        input => session(input.threadId).callTool(input.toolCallId, input.name, input.arguments));
+        input => {
+          const live = session(input.threadId);
+          // Without a mounted MCP frame of this thread (revoked, reloaded, left) there is no caller.
+          if (!frames.has(input.threadId)) throw new AppError(MCP_APP_DENIED);
+          return live.callTool(input.toolCallId, input.name, input.arguments);
+        });
       handle("release", z.object({ threadId: id, url: z.string().max(256) }).strict(),
         input => frames.release(input.threadId, input.url));
     },
   };
 }
-export type AppsHost = ReturnType<typeof createAppsHost>;
