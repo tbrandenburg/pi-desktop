@@ -23,6 +23,7 @@
   background: var(--color-background-tertiary, ButtonFace);
   color: var(--color-text-primary, CanvasText);
   font: inherit;
+  font-size: var(--font-text-sm-size, 0.875rem);
   line-height: 1.25;
 }
 :where([data-pi-controls]) :where(textarea) {
