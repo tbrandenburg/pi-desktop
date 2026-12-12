@@ -54,6 +54,32 @@ has not yet been opened by the adapter has no contributions. Commands are
 disabled during an agent run. Activating a contribution invokes the native command in that
 session, not a model prompt. The event is harmless in the Pi CLI.
 
+## Keyboard shortcuts
+
+A native menu contribution may also specify an optional Electron accelerator:
+
+```ts
+pi.events.emit("pi-desktop:menu", {
+  label: "Run tests",
+  command: "run-tests",
+  accelerator: "CmdOrCtrl+Shift+T",
+});
+```
+
+This first version accepts only the literal form `CmdOrCtrl+Shift+Letter`
+(uppercase ASCII letter). Available letters are B, D, E, G, K, L, M, T and U.
+Common application, editing and OS shortcuts are reserved. Invalid or reserved
+accelerators invalidate the contribution; an accelerator requires `"menu"`
+among its locations. Shortcuts are local to the application, not global.
+The OS or keyboard layout may still intercept a combination.
+
+If multiple available menu commands in the selected session request the same
+shortcut, the first in registration order gets it; the other commands remain
+clickable without a shortcut. Replacing or removing a contribution recalculates
+the allocation. As with other fields, replacement is complete: omit
+`accelerator` in a replacement to remove it. Only registered, selected-session
+commands can execute, and shortcuts are disabled during agent runs.
+
 ## Status and text widgets
 
 Extensions can also publish dynamic, plain-text information with Pi events:

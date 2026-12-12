@@ -167,7 +167,7 @@ try {
         pi.setSessionName("Footer fixture executed");
       } });
       pi.on("session_start", () => {
-        pi.events.emit("pi-desktop:menu", { label: "Test action", command: "menu-fixture" });
+        pi.events.emit("pi-desktop:menu", { label: "Test action", command: "menu-fixture", accelerator: "CmdOrCtrl+Shift+T" });
         pi.events.emit("pi-desktop:menu", { label: "Sidebar action", command: "sidebar-fixture", location: "sidebar" });
         pi.events.emit("pi-desktop:menu", { label: "Composer action", command: "composer-fixture", location: "composer" });
         pi.events.emit("pi-desktop:menu", { label: "Header action", command: "header-fixture", location: "header" });
@@ -424,6 +424,7 @@ try {
       const menu = Menu.getApplicationMenu().items.find(i => i.label === "Extensions");
       const item = menu?.submenu.items.find(i => i.label === "Test action");
       if (!item?.enabled) throw new Error("Missing enabled native extension menu item");
+      if (item.accelerator !== "CmdOrCtrl+Shift+T") throw new Error("Missing native extension accelerator");
       item.click(item, BrowserWindow.getFocusedWindow(), {});
     });
     await page.waitForFunction(async id => (await window.pi.client.getThread(id)).metadata.title === "Menu fixture executed", thread.id);

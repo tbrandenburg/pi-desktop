@@ -4,14 +4,21 @@ import { z } from "zod";
 import type { DesktopActions, DesktopActionRequest, DesktopNotice, DesktopWidget, WidgetAction } from "../shared/desktop-actions.js";
 
 const location = z.enum(["menu", "sidebar", "composer", "header", "footer"]);
+// Limit extensions to a small cross-platform namespace. Preserve common
+// editing, application and OS shortcuts, even if a role is not currently shown.
+const reservedKeys = new Set("ACFHIJNOPQRSVWXYZ");
+const accelerator = z.string().regex(/^CmdOrCtrl\+Shift\+[A-Z]$/)
+  .refine(value => !reservedKeys.has(value.slice(-1)));
 const contribution = z.object({
   label: z.string().trim().min(1).max(120).regex(/^[^\x00-\x1f\x7f]+$/).nullable(),
   command: z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9_.:-]{0,127}$/),
   location: location.optional(),
   locations: z.array(location).min(1).max(5).optional(),
   replace: z.boolean().optional(),
+  accelerator: accelerator.optional(),
 }).strict().refine(value => !(value.location && value.locations)
-  && (value.label !== null || (!value.location && !value.locations && value.replace === undefined)));
+  && (value.label !== null || (!value.location && !value.locations && value.replace === undefined && value.accelerator === undefined))
+  && (value.accelerator === undefined || (value.locations ?? [value.location ?? "menu"]).includes("menu")));
 const displayId = z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9_.:-]{0,127}$/);
 const plain = (max: number) => z.string().trim().min(1).max(max).regex(/^[^\x00-\x1f\x7f]+$/);
 const status = z.object({ id: displayId, text: plain(160).nullable() }).strict();
@@ -29,7 +36,7 @@ const prompt = z.union([
   z.object({ id: displayId, text: z.null() }).strict(),
 ]);
 const notice = z.object({ message: plain(240), type: z.enum(["info", "warning", "error"]).default("info") }).strict();
-type Contribution = { command: string; label: string; locations: z.output<typeof location>[] };
+type Contribution = { command: string; label: string; locations: z.output<typeof location>[]; accelerator?: string };
 
 // Bound the per-session display state; existing keys can always be updated or removed.
 function update<T>(items: Map<string, T>, key: string, value: T | null) {
@@ -67,13 +74,14 @@ export function createDesktopMenu(changed: () => void, notify: (notice: DesktopN
     pi.events.on("pi-desktop:menu", data => {
       const result = contribution.safeParse(data);
       if (!result.success) return;
-      const { command, label, location, locations, replace } = result.data;
+      const { command, label, location, locations, replace, accelerator } = result.data;
       if (label === null) {
         if (items.delete(command) && id) refresh(id);
         return;
       }
       if (items.has(command) && !replace) return;
-      items.set(command, { command, label, locations: [...new Set(locations ?? [location ?? "menu"])] });
+      items.set(command, { command, label, locations: [...new Set(locations ?? [location ?? "menu"])],
+        ...(accelerator === undefined ? {} : { accelerator }) });
       if (id) refresh(id);
     });
     pi.events.on("pi-desktop:status", data => {
@@ -130,12 +138,15 @@ export function createDesktopMenu(changed: () => void, notify: (notice: DesktopN
     const session = id ? sessions.get(id) : undefined;
     if (!id || !session) return [];
     const submenu: MenuItemConstructorOptions[] = [];
+    const claimed = new Set<string>();
     for (const item of session.items.values()) {
-      const { command, label, locations } = item;
+      const { command, label, locations, accelerator } = item;
       if (!locations.includes("menu") || !session.exists(command)) continue;
       const available = () => selected === id && sessions.get(id) === session
         && session.items.get(command) === item && session.exists(command) && session.idle();
-      submenu.push({ label, enabled: session.idle(), click: () => {
+      const shortcut = accelerator && !claimed.has(accelerator) ? accelerator : undefined;
+      if (shortcut) claimed.add(shortcut);
+      submenu.push({ label, enabled: session.idle(), ...(shortcut ? { accelerator: shortcut } : {}), click: () => {
         if (available()) void run(id, command, available);
       } });
     }
