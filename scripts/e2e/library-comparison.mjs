@@ -28,7 +28,9 @@ export async function compareLibraries({ app, page, threadId, url }) {
       const log = message => {
         if (message.type() === "error" || message.type() === "warning") diagnostics.push(message.text().slice(0, 400));
       };
+      const pageError = error => diagnostics.push("Page error: " + String(error.stack ?? error).slice(0, 1000));
       page.on("console", log);
+      page.on("pageerror", pageError);
       try {
         // Establish the backend's current synthetic count independently for
         // each candidate, since the same extension may survive remounts.
@@ -103,6 +105,7 @@ export async function compareLibraries({ app, page, threadId, url }) {
           delete window.__comparisonLibrary;
         });
         page.off("console", log);
+        page.off("pageerror", pageError);
         assert.equal(await page.locator("#library-comparison").count(), 0);
         report.push(result);
         console.log("LIBRARY_COMPARISON", JSON.stringify(result));
