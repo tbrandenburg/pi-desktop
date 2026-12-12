@@ -1,0 +1,39 @@
+name: Temporary assistant-ui lockfile generation
+on:
+  push:
+    branches: [chore/assistant-ui-0.15.40]
+permissions:
+  contents: read
+jobs:
+  generate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: '.nvmrc'
+      - name: Generate npm lockfile (no scripts or write token)
+        run: |
+          node - <<'NODE'
+          const fs = require('node:fs');
+          const pkg = JSON.parse(fs.readFileSync('package.json', 'utf8'));
+          const pins = {"@assistant-ui/react":"0.15.40","@assistant-ui/react-pi":"0.0.36","@assistant-ui/react-markdown":"0.14.27","@assistant-ui/core":"0.3.40","@assistant-ui/store":"0.3.26","@assistant-ui/tap":"0.9.28","assistant-stream":"0.3.60","zustand":"^5.1.0"};
+          for (const [name, version] of Object.entries(pins)) {
+            pkg.dependencies[name] = version;
+            if (Object.hasOwn(pkg.overrides, name)) pkg.overrides[name] = version;
+          }
+          fs.writeFileSync('package.json', JSON.stringify(pkg, null, 2) + '\n');
+          NODE
+          npm install --package-lock-only --ignore-scripts --no-audit --no-fund
+          echo LOCKFILE_DIFF_BEGIN
+          git diff --no-color -- package-lock.json
+          echo LOCKFILE_DIFF_END
+          git hash-object package-lock.json
+      - uses: actions/upload-artifact@v7
+        with:
+          name: generated-lockfile
+          path: package-lock.json
+          retention-days: 1
