@@ -307,8 +307,15 @@ try {
   }
   assert.equal(await appFrame("activity").getAttribute("src"),recovered.activity);
   assert.equal(await page.locator('[data-app-location="header"],[data-app-location="footer"],[data-app-location="composer"],[data-app-location="sidebar"]').count(),0);
-  await view("activity").locator("#refresh").click();
-  await view("activity").locator("#status").filter({hasText:/^Native handler executed$/}).waitFor({timeout});
+  // Removing five siblings reflows both the host and the iframe. Exercise
+  // keyboard activation on the surviving control rather than a pointer hit
+  // at a moving coordinate (mouse interaction is covered earlier).
+  const surviving = view("activity");
+  const countBeforeRemovalRefresh = Number(await surviving.locator("#count").innerText());
+  const rangeAfterRemoval = Number(await surviving.locator("#range").inputValue());
+  await surviving.locator("#refresh").press("Enter");
+  await surviving.locator("#status").filter({hasText:/^Native handler executed$/}).waitFor({timeout});
+  assert.equal(Number(await surviving.locator("#count").innerText()),countBeforeRemovalRefresh+(rangeAfterRemoval===30?30:1));
   await shot("09-surfaces-removed");
   // The host and the opt-in guest share the same baseline. An existing app
   // that has not opted in keeps its own styling and browser scrollbars.
@@ -391,7 +398,12 @@ try {
   console.error(error);
   console.error("Provider request count:", fixture?.requests.length ?? 0, "Fixture failures:", fixture?.failures ?? []);
   console.error("Renderer errors:", errors);
-  if (page) console.error("Disposable UI state:", await page.locator("body").innerText().catch(() => "unavailable"));
+  if (page) {
+    console.error("Disposable UI state:", await page.locator("body").innerText().catch(() => "unavailable"));
+    for (const frame of page.frames().filter(frame=>frame.url().startsWith("pi-desktop-app:"))) {
+      console.error("Guest UI state:", await frame.locator("body").innerText({timeout:2000}).catch(()=>"unavailable"));
+    }
+  }
   process.exitCode=1;
 } finally {
   try { await app?.close(); } finally { await fixture?.close(); await rm(root,{recursive:true,force:true}); }
