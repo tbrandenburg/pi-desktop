@@ -30,6 +30,14 @@ export async function compareLibraries({ app, page, threadId, url }) {
       };
       page.on("console", log);
       try {
+        // Establish the backend's current synthetic count independently for
+        // each candidate, since the same extension may survive remounts.
+        const start = await page.evaluate(async ({ threadId, url }) => {
+          const value = await window.pi.callNativeAppTool(threadId, url, "refresh", '{"days":7}');
+          return value.structuredContent.count;
+        }, { threadId, url });
+        assert(Number.isInteger(start));
+        result.expectedCount = start + 30;
         // Only CI injects trusted library code. Guest CSP/sandbox is NOT bypassed.
         await page.evaluate(bundle + "\nwindow.__comparisonLibrary = NativeAppLibraryProbe;");
         await page.evaluate(({ html, url, threadId }) => {
@@ -63,13 +71,19 @@ export async function compareLibraries({ app, page, threadId, url }) {
         result.stages.push("original fixture handshake and sandbox isolation");
         await guest.locator("#range").selectOption("30");
         await guest.locator("#refresh").click();
-        await guest.locator("#count").filter({ hasText: /^72$/ }).waitFor({ timeout: 10000 });
-        result.stages.push("real native extension handler returned 72");
+        await guest.locator("#count").filter({ hasText: new RegExp("^" + result.expectedCount + "$") }).waitFor({ timeout: 10000 });
+        result.stages.push("real native extension handler returned " + result.expectedCount);
         await page.screenshot({ path: join(out, candidate + "-interaction.png"), animations: "disabled" });
         await guest.locator("#denied").click();
         await guest.locator("#status").filter({ hasText: /Tool not available/ }).waitFor({ timeout: 10000 });
         assert.deepEqual(await page.evaluate(() => window.__comparisonCalls), ["refresh", "unregistered"]);
         result.stages.push("unregistered handler denied");
+        const networkBlocked = await guest.locator("body").evaluate(async () => {
+          try { await fetch("https://example.invalid/", { signal: AbortSignal.timeout(2000) }); return false; }
+          catch { return true; }
+        });
+        assert.equal(networkBlocked, true);
+        result.stages.push("guest network request rejected");
         result.status = "CANDIDATE_PASSED";
       } catch (error) {
         result.error = String(error).slice(0, 1200);
