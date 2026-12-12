@@ -103,8 +103,7 @@ export default function(pi) {
         legend{margin-bottom:5px}
         .choice{display:flex;align-items:center;gap:7px}
         .choices{display:flex;flex-wrap:wrap;gap:8px 12px}
-        .actions{display:flex;gap:6px;flex-wrap:wrap}
-        .actions button{flex:1}
+        .actions{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,8rem),1fr));gap:6px;align-items:start}
         .scroll-preview{max-height:58px;overflow:auto;border:1px solid var(--color-border-primary);border-radius:var(--border-radius-md);padding:4px 8px;background:var(--color-background-primary)}
         .scroll-preview div{padding:5px 0;font-size:.75rem;border-bottom:1px solid var(--color-border-primary)}
         .scroll-preview div:last-child{border:0}
