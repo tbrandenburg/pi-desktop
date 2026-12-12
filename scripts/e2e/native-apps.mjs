@@ -11,7 +11,9 @@ import { startFixture } from "./provider-fixture.mjs";
 const { listPackage } = createRequire(import.meta.url)("@electron/asar");
 const root = await mkdtemp(join(tmpdir(), "pi-desktop-native-app-"));
 const sdk = process.argv.includes("--sdk");
-const out = resolve(process.env.E2E_OUTPUT_DIR ?? "e2e-artifacts", sdk ? "native-app-sdk" : "native-app");
+const branding = process.argv.includes("--branding");
+const packaged = branding ? "release-branding/linux-unpacked" : "release/linux-unpacked";
+const out = resolve(process.env.E2E_OUTPUT_DIR ?? "e2e-artifacts", branding ? "native-app-branding" : sdk ? "native-app-sdk" : "native-app");
 const dirs = Object.fromEntries(["home","config","cache","data","agent","workspace","user-data"].map(n => [n,join(root,n)]));
 const env = Object.fromEntries(["PATH","DISPLAY","XAUTHORITY","LANG","LC_ALL","LD_LIBRARY_PATH"].filter(k => process.env[k]).map(k => [k,process.env[k]]));
 Object.assign(env,{ HOME:dirs.home, USERPROFILE:dirs.home, XDG_CONFIG_HOME:dirs.config, XDG_CACHE_HOME:dirs.cache, XDG_DATA_HOME:dirs.data, PI_CODING_AGENT_DIR:dirs.agent, PI_OFFLINE:"1", PI_E2E_GATEWAY_KEY:"fixture-key" });
@@ -57,7 +59,7 @@ const reopen = async () => {
 try {
   await Promise.all([out,...Object.values(dirs)].map(p=>mkdir(p,{recursive:true})));
   // Prove the fixture isn't shipped, before installing it into the disposable profile.
-  const shipped=listPackage(resolve("release/linux-unpacked/resources/app.asar"));
+  const shipped=listPackage(resolve(packaged,"resources/app.asar"));
   assert(!shipped.some(path=>/native-app-fixture|scripts[\\/]e2e/.test(path)), "Test apps must not be bundled");
   assert(shipped.some(isAppChunk), "Native app renderer must be a separate lazy chunk");
   await writeFile(join(dirs["user-data"],"preferences.json"),JSON.stringify({dismissSecurityNotice:true,theme:"dark"}));
@@ -87,13 +89,16 @@ try {
     models:[{id:"fixture-model",name:"Fixture E2E",reasoning:false,input:["text"],contextWindow:32768,maxTokens:1024,cost:{input:0,output:0,cacheRead:0,cacheWrite:0}}]
   }}}));
   await writeFile(join(dirs.agent,"settings.json"),JSON.stringify({defaultProvider:"fixture",defaultModel:"fixture-model",defaultThinkingLevel:"off",retry:{enabled:false}}));
-  app=await electron.launch({executablePath:resolve("release/linux-unpacked/pi-desktop"),args:[dirs.workspace,"--user-data-dir="+dirs["user-data"],"--disable-gpu"],colorScheme:null,chromiumSandbox:false,env,timeout:45000});
+  app=await electron.launch({executablePath:resolve(packaged,"pi-desktop"),args:[dirs.workspace,"--user-data-dir="+dirs["user-data"],"--disable-gpu"],colorScheme:null,chromiumSandbox:false,env,timeout:45000});
   page=await app.firstWindow({timeout:45000});
   page.on("pageerror",error=>errors.push(error.message));
   page.on("request",request=>{if(isAppChunk(request.url())) appChunkRequests.push(request.url());});
   await page.getByRole("textbox",{name:"Message input"}).waitFor({timeout});
   assert.equal(await iframe().count(),0);
   assert.equal(await appChunkLoaded(),false,"No native app module should load on the clean desktop");
+  const desktopValue = name => page.evaluate(name=>getComputedStyle(document.documentElement).getPropertyValue(name).trim(),name);
+  const darkDefaults = { bg: await desktopValue("--background"), card: await desktopValue("--card"), radius: await desktopValue("--radius"), inverse: await desktopValue("--primary") };
+  if(branding) assert.equal(darkDefaults.inverse,"#56b5eb");
   await shot("01-before");
   await prompt("E2E_NATIVE_APP","Native app verified.");
   await ready();
@@ -214,6 +219,49 @@ try {
     await view(id).locator("#count").filter({hasText:/^43$/}).waitFor({timeout});
   }
   await shot("07-all-surfaces");
+  // Standard host context must carry effective branding and change in every
+  // mounted view without navigation or replacement of its lease.
+  const guestValue = (id,name) => view(id).locator("html").evaluate((el,name)=>getComputedStyle(el).getPropertyValue(name).trim(),name);
+  const expectTheme = async (mode,bg,card,radius,inverse) => {
+    await page.waitForFunction(([mode,bg,card,radius,inverse])=>{
+      const el=document.documentElement, css=getComputedStyle(el);
+      return el.classList.contains("dark")===(mode==="dark") && [bg,card,radius,inverse].every((v,i)=>css.getPropertyValue(["--background","--card","--radius","--primary"][i]).trim()===v);
+    },[mode,bg,card,radius,inverse],{timeout});
+    const expected = {"--color-background-primary":bg,"--color-background-secondary":card,"--border-radius-lg":radius,"--color-background-inverse":inverse};
+    for (const id of ids) {
+      await view(id).locator("html[data-theme="+mode+"]").waitFor({state:"attached",timeout});
+      // A context notification can update variables after the theme itself;
+      // check actual computed values in the guest, not just receipt of a message.
+      await view(id).locator("html").evaluate((el,expected)=>new Promise((resolve,reject)=>{
+        const check=()=>Object.entries(expected).every(([key,value])=>getComputedStyle(el).getPropertyValue(key).trim()===value);
+        if(check())return resolve();
+        const observer=new MutationObserver(()=>{if(check()){clearTimeout(timer);observer.disconnect();resolve();}});
+        const timer=setTimeout(()=>{observer.disconnect();reject(Error("Guest theme did not update"));},10000);
+        observer.observe(el,{attributes:true});
+      }),expected);
+      for (const [key,value] of Object.entries(expected)) assert.equal(await guestValue(id,key),value);
+    }
+  };
+  await expectTheme("dark",darkDefaults.bg,darkDefaults.card,darkDefaults.radius,darkDefaults.inverse);
+  await actions.selectOption("apply-theme-fixture",{timeout});
+  await expectTheme("dark","#202830","#344552","12px","#c1d9e8");
+  assert.deepEqual(await leases(),all);
+  await shot("10-theme-dark");
+  await app.evaluate(({nativeTheme})=>{nativeTheme.themeSource="light"});
+  await expectTheme("light","#faf6ee","#eee5d7","16px","#8a6040");
+  assert.deepEqual(await leases(),all);
+  await shot("11-theme-warm-light");
+  // The actual guest controls and native document use the contributed palette.
+  assert.equal(await page.locator("body").evaluate(el=>getComputedStyle(el).backgroundColor),"rgb(250, 246, 238)");
+  assert.equal(await view("activity").locator("body").evaluate(el=>getComputedStyle(el).backgroundColor),"rgb(238, 229, 215)");
+  await app.evaluate(({nativeTheme})=>{nativeTheme.themeSource="dark"});
+  await expectTheme("dark","#202830","#344552","12px","#c1d9e8");
+  await actions.selectOption("partial-theme-fixture",{timeout});
+  await expectTheme("dark","#202830",darkDefaults.card,darkDefaults.radius,darkDefaults.inverse);
+  await actions.selectOption("apply-theme-fixture",{timeout});
+  await expectTheme("dark","#202830","#344552","12px","#c1d9e8");
+  assert.deepEqual(await leases(),all);
+  for(const id of ids.slice(1)) assert.equal(await view(id).locator("#count").innerText(),"43");
   // Move one ID without invalidating any other app, including its new siblings.
   await actions.selectOption("move-app-fixture",{timeout});
   await readyApp("header");
@@ -233,8 +281,10 @@ try {
   await page.getByRole("button",{name:"New Thread"}).click();
   await page.locator("[data-native-app-id]").first().waitFor({state:"detached",timeout});
   await Promise.all(Object.values(beforeSwitch).map(released));
+  await page.waitForFunction(expected=>getComputedStyle(document.documentElement).getPropertyValue("--background").trim()===expected,darkDefaults.bg,{timeout});
   await reopen();
   await allReady();
+  await expectTheme("dark","#202830","#344552","12px","#c1d9e8");
   const beforeMultiReload = await leases();
   await page.reload();
   await page.getByRole("textbox",{name:"Message input"}).waitFor({timeout});
@@ -244,6 +294,11 @@ try {
   const recovered = await leases();
   for (const id of ids) assert.notEqual(recovered[id],beforeMultiReload[id]);
   await shot("08-surfaces-reloaded");
+  await expectTheme("dark","#202830","#344552","12px","#c1d9e8");
+  await actions.selectOption("remove-theme-fixture",{timeout});
+  await expectTheme("dark",darkDefaults.bg,darkDefaults.card,darkDefaults.radius,darkDefaults.inverse);
+  assert.deepEqual(await leases(),recovered);
+  await shot("12-theme-reset");
   await actions.selectOption("remove-app-surfaces",{timeout});
   for (const id of ids.slice(1)) {
     await panel(id).waitFor({state:"detached",timeout});
