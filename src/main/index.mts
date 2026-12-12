@@ -240,7 +240,11 @@ async function start(workspace: string, save: (update: Preferences) => void) {
     assertSender(event);
     unsubscribe(id.parse(key));
   });
-  win.webContents.on("did-start-loading", clearSubscriptions);
+  // A guest iframe load also emits did-start-loading. Only a new main
+  // document invalidates renderer subscriptions and mounted app leases.
+  win.webContents.on("did-start-navigation", details => {
+    if (details.isMainFrame && !details.isSameDocument) clearSubscriptions();
+  });
   win.webContents.on("render-process-gone", clearSubscriptions);
   win.webContents.on("destroyed", clearSubscriptions);
 
