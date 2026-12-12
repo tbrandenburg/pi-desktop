@@ -27,7 +27,20 @@ jobs:
           }
           fs.writeFileSync('package.json', JSON.stringify(pkg, null, 2) + '\n');
           NODE
-          npm update cn lucide-react zustand @tailwindcss/vite @types/node @types/react @vitejs/plugin-react electron oxlint tailwindcss vite playwright --package-lock-only --ignore-scripts --no-audit --no-fund
+          cp package.json /tmp/desired-package.json
+          node - <<'NODE'
+          const fs = require('node:fs');
+          const pkg = JSON.parse(fs.readFileSync('package.json', 'utf8'));
+          const versions = {"cn":"0.5.2","lucide-react":"1.87.0","zustand":"5.1.0","@tailwindcss/vite":"4.3.5","@types/node":"26.6.11","@types/react":"19.3.3","@vitejs/plugin-react":"6.3.1","electron":"45.6.1","oxlint":"1.96.0","tailwindcss":"4.3.5","vite":"8.4.1","playwright":"1.65.2"};
+          for (const [name, version] of Object.entries(versions)) {
+            const group = Object.hasOwn(pkg.dependencies, name) ? pkg.dependencies : pkg.devDependencies;
+            group[name] = version;
+          }
+          fs.writeFileSync('package.json', JSON.stringify(pkg, null, 2) + '\n');
+          NODE
+          npm install --package-lock-only --ignore-scripts --no-audit --no-fund
+          cp /tmp/desired-package.json package.json
+          npm install --package-lock-only --ignore-scripts --no-audit --no-fund
           node - <<'NODE'
           const assert = require('node:assert/strict');
           const lock = require('./package-lock.json');
