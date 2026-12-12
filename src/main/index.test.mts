@@ -15,6 +15,7 @@ const shell = vi.hoisted(() => {
   const win = { webContents: contents, once: vi.fn(), show: vi.fn(), loadFile: vi.fn(async (_path: string) => {}), isDestroyed: () => false };
   return {
     handlers, frame, contents, win,
+    protocol: { registerSchemesAsPrivileged: vi.fn(), handle: vi.fn() },
     notificationSupported: vi.fn(() => true), notificationShow: vi.fn(), notificationCreate: vi.fn(),
     nativeTheme: { themeSource: "system", get shouldUseDarkColors() { return this.themeSource === "dark"; } },
     BrowserWindow: vi.fn(function (_options: unknown) { return win; }),
@@ -27,7 +28,7 @@ const shell = vi.hoisted(() => {
 vi.mock("electron", () => ({
   app: shell.app, BrowserWindow: shell.BrowserWindow, dialog: shell.dialog,
   ipcMain: { handle: (name: string, handler: (...args: unknown[]) => unknown) => shell.handlers.set(name, handler) },
-  Menu: shell.menu, nativeTheme: shell.nativeTheme, shell: shell.external,
+  Menu: shell.menu, nativeTheme: shell.nativeTheme, shell: shell.external, protocol: shell.protocol,
   Notification: Object.assign(function (options: unknown) { shell.notificationCreate(options); return { show: shell.notificationShow }; }, { isSupported: shell.notificationSupported }),
 }));
 
@@ -158,6 +159,8 @@ beforeAll(async () => {
   const { startup } = await import("./index.mjs");
   await startup;
   expect(shell.app.exit).not.toHaveBeenCalled();
+  expect(shell.protocol.registerSchemesAsPrivileged).toHaveBeenCalledExactlyOnceWith([{ scheme: "pi-desktop-app", privileges: { standard: true, secure: true } }]);
+  expect(shell.protocol.handle).toHaveBeenCalledExactlyOnceWith("pi-desktop-app", expect.any(Function));
   expect(shell.dialog.showMessageBox).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ title: "pi-desktop — Agent security" }));
   expect(shell.app.setPath).toHaveBeenCalledWith("userData", join(root, ".pi-desktop"));
   expect(shell.win.loadFile).toHaveBeenCalledWith(entry);
@@ -218,6 +221,12 @@ it("authorizes sender, main frame and exact local page before dispatching real P
   await expect(call("subscribe", "key", "missing")).rejects.toThrow("Thread not in selected workspace");
   expect(call("unsubscribe", "key")).toBeUndefined();
   expect(shell.handlers.has("pi:eval")).toBe(false);
+  for (const name of ["openNativeApp", "callNativeAppTool", "releaseNativeApp"]) {
+    const handler = shell.handlers.get("pi:" + name)!;
+    await expect(async () => handler({ sender: shell.contents, senderFrame: {} }, {})).rejects.toThrow("Untrusted IPC sender");
+  }
+  await expect(call("openNativeApp", { threadId: "missing", version: 1 })).rejects.toThrow("Thread not in selected workspace");
+  await expect(call("callNativeAppTool", { threadId: "missing", url: "pi-desktop-app://missing/", name: "refresh", args: "{}" })).rejects.toThrow("Thread not in selected workspace");
 });
 
 it("relaunches only after native workspace selection and explicit confirmation", async () => {
