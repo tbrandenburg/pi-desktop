@@ -88,7 +88,10 @@ commands can execute, and shortcuts are disabled during agent runs.
 Ask the agent in chat to create, move, update or remove a dashboard, status
 or prompt template. The native `live-ui` extension registers the `live_ui`
 tool by default. It reuses the same plain-text contribution limits and five
-widget locations below, without adding renderer code or IPC. For example:
+widget locations below, without adding renderer code or IPC. The agent may
+also create or update relevant contributions proactively during a task,
+without an explicit UI request. It should respect user preferences, reuse
+existing contributions and avoid clutter. For example:
 
 - “Put a project dashboard on the right with the results of the last test run.”
 - “Move the dashboard to the header.”
