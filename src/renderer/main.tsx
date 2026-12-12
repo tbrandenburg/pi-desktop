@@ -14,6 +14,8 @@ import { TooltipProvider } from "@/components/ui/tooltip";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { ApiKeyDialog } from "./api-key-dialog";
+import { NativeAppView } from "./native-app";
+import type { NativeAppBridge } from "../shared/native-apps.js";
 import { missingApiKey } from "./auth-error";
 import type { ActionLocation, WidgetLocation, DesktopActions, DesktopActionBridge } from "../shared/desktop-actions.js";
 import type { ApiKeyMenuBridge } from "../shared/api-keys.js";
@@ -21,7 +23,7 @@ import "./styles.css";
 import "./branding/styles.css";
 
 declare global {
-  interface Window { pi: ApiKeyMenuBridge & DesktopActionBridge & { client: PiClient; workspace(): Promise<string>; version(): Promise<string>; appName(): Promise<string> } }
+  interface Window { pi: ApiKeyMenuBridge & DesktopActionBridge & NativeAppBridge & { client: PiClient; workspace(): Promise<string>; version(): Promise<string>; appName(): Promise<string> } }
 }
 const client = window.pi.client;
 // Optional build-time asset; absent in the official distribution.
@@ -194,12 +196,13 @@ function RightSidebar() {
   const snapshot = useContext(ActionsUi);
   const [collapsed, setCollapsed] = useState(false);
   if (!snapshot?.items.some(item => item.location === "right-sidebar")
-    && !snapshot?.widgets.some(widget => widget.location === "right-sidebar")) return null;
+    && !snapshot?.widgets.some(widget => widget.location === "right-sidebar") && !snapshot?.app) return null;
   return <aside aria-label="Right sidebar" className={`pi-desktop-right-sidebar min-w-0 shrink-0 overflow-auto border-l p-2 ${collapsed ? "w-auto" : "w-64 max-w-[25%]"}`}>
     <Button variant="ghost" size="sm" aria-expanded={!collapsed}
       aria-label={collapsed ? "Show right sidebar" : "Hide right sidebar"}
       onClick={() => setCollapsed(value => !value)}>{collapsed ? "‹" : "Hide panel ›"}</Button>
-    {!collapsed && <><ExtensionActions location="right-sidebar" /><ExtensionWidgets location="right-sidebar" /></>}
+    {!collapsed && <><ExtensionActions location="right-sidebar" /><ExtensionWidgets location="right-sidebar" />
+      {snapshot?.threadId && snapshot.app && <NativeAppView key={snapshot.threadId + ":" + snapshot.app.version} threadId={snapshot.threadId} app={snapshot.app} />}</>}
   </aside>;
 }
 
