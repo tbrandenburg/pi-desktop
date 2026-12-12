@@ -21,6 +21,7 @@ export function checkLocal(cwd, manifest) {
   const upstream = manifest.upstream;
   assert.equal(upstream.repository, "assistant-ui/assistant-ui");
   assert.match(upstream.commit, hash);
+  assert.match(upstream.packageCommit, hash);
   for (const [name, tag] of [["@assistant-ui/react", upstream.reactTag], ["@assistant-ui/react-pi", upstream.packageTag]]) {
     assert.match(pkg.dependencies[name], version, name + " must be exactly pinned");
     assert.equal(tag, name + "@" + pkg.dependencies[name], "Update the source baseline together with " + name);
@@ -83,7 +84,8 @@ function checkUpstream(manifest) {
     assert.equal(pinned, manifest.upstream.commit, "Pinned React release commit changed");
     checkTree(manifest, tree(pinned), manifest.upstream.reactTag);
     const pi = fetchTag(manifest.upstream.packageTag);
-    assert.equal(pi, pinned, "React and Pi release tags do not share the reviewed source commit");
+    assert.equal(pi, manifest.upstream.packageCommit, "Pinned Pi release commit changed");
+    checkTree(manifest, tree(pi), manifest.upstream.packageTag);
     const latestTag = "@assistant-ui/react@" + latest;
     const current = latestTag === manifest.upstream.reactTag ? pinned : fetchTag(latestTag);
     checkTree(manifest, tree(current), latestTag);
