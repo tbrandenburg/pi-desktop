@@ -56,6 +56,7 @@ function App() {
             {logo && <img className="pi-desktop-logo h-6 w-auto shrink-0" src={logo} alt="" />}
             <strong className="pi-desktop-title">{appName}</strong>
             <span className="min-w-0 truncate text-muted-foreground" title={workspace}>{workspace || "Loading workspace…"}</span>
+            <ExtensionActions location="header" />
           </header>
           {error && <div role="alert" className="flex items-center justify-between gap-2 border-b p-2 text-destructive">
             <span>{authError ? "Configure an API key to use this model." : error}</span>
@@ -65,12 +66,13 @@ function App() {
             </div>
           </div>}
           <div className="flex min-h-0 flex-1">
-            <aside className="pi-desktop-sidebar shrink-0 overflow-auto border-r p-2"><ThreadList /><ExtensionActions location="sidebar" /></aside>
+            <aside className="pi-desktop-sidebar shrink-0 overflow-auto border-r p-2"><ThreadList /><ExtensionActions location="sidebar" /><SidebarWidgets /></aside>
             <main className="pi-desktop-main flex min-w-0 flex-1 flex-col">
               <div className="min-h-0 flex-1"><AuthUi.Provider value={{ revision: authRevision, report: reportAuthError }}><Thread components={threadComponents} /></AuthUi.Provider></div>
               <HostUi />
             </main>
           </div>
+          <DesktopFooter />
         </div>
         <ApiKeyDialog target={authTarget} onClose={() => setAuthTarget(undefined)} onChanged={() => {
           setAuthRevision(value => value + 1);
@@ -113,21 +115,44 @@ function ExtensionActions({ location }: { location: ActionLocation }) {
     void window.pi.runExtensionAction({ threadId: snapshot.threadId!, revision: snapshot.revision, command, location })
       .catch(() => setError("Could not execute extension command."));
   };
-  return <section aria-label={location === "sidebar" ? "Sidebar extensions" : "Composer extensions"}
-    className={location === "sidebar" ? "mt-2 flex flex-col gap-0.5 border-t pt-2" : "min-w-0"}>
+  const name = location[0]!.toUpperCase() + location.slice(1);
+  return <section aria-label={name + " extensions"}
+    className={location === "sidebar" ? "mt-2 flex flex-col gap-0.5 border-t pt-2" : location === "header" ? "ml-auto shrink-0" : "min-w-0"}>
     {location === "sidebar" ? <>
       <div className="text-muted-foreground px-2.5 text-xs font-medium">Extensions</div>
       {items.map(item => <Button key={item.command} variant="ghost" size="sm" className="justify-start"
         disabled={!item.enabled} title={item.label} onClick={() => run(item.command)}>
         <span className="truncate">{item.label}</span>
       </Button>)}
-    </> : <select aria-label="Extension actions" className="max-w-32 rounded-md border bg-background px-1 py-1 text-xs"
+    </> : <select aria-label={location === "composer" ? "Extension actions" : name + " extension actions"} className="max-w-32 rounded-md border bg-background px-1 py-1 text-xs"
       value="" disabled={items.every(item => !item.enabled)} onChange={event => run(event.target.value)}>
       <option value="" disabled>Extensions</option>
       {items.map(item => <option key={item.command} value={item.command} disabled={!item.enabled}>{item.label}</option>)}
     </select>}
     {error && <p role="alert" className="text-destructive text-xs">{error}</p>}
   </section>;
+}
+
+function SidebarWidgets() {
+  const widgets = useContext(ActionsUi)?.widgets;
+  if (!widgets?.length) return null;
+  return <section aria-label="Sidebar widgets" className="mt-2 flex flex-col gap-2 border-t pt-2">
+    {widgets.map(widget => <div key={widget.id} className="rounded-md border p-2 text-xs">
+      <div className="font-medium break-words">{widget.title}</div>
+      {widget.lines.map((line, index) => <div key={index} className="whitespace-pre-wrap break-words text-muted-foreground">{line}</div>)}
+    </div>)}
+  </section>;
+}
+
+function DesktopFooter() {
+  const snapshot = useContext(ActionsUi);
+  if (!snapshot || (!snapshot.statuses.length && !snapshot.items.some(item => item.location === "footer"))) return null;
+  return <footer className="pi-desktop-footer flex items-center gap-2 border-t px-3 py-1 text-xs">
+    <div aria-label="Extension status" className="flex min-w-0 flex-1 items-center gap-3 overflow-x-auto">
+      {snapshot.statuses.map(status => <span key={status.id} title={status.text} className="shrink-0 text-muted-foreground">{status.text}</span>)}
+    </div>
+    <ExtensionActions location="footer" />
+  </footer>;
 }
 
 function ModelPicker() {

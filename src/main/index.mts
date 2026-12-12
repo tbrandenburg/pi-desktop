@@ -1,4 +1,4 @@
-import { app, BrowserWindow, dialog, ipcMain, Menu, nativeTheme, shell, type IpcMainInvokeEvent, type OpenDialogOptions } from "electron";
+import { app, BrowserWindow, dialog, ipcMain, Menu, nativeTheme, Notification, shell, type IpcMainInvokeEvent, type OpenDialogOptions } from "electron";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { z } from "zod";
@@ -73,7 +73,13 @@ async function start(workspace: string, save: (update: Preferences) => void) {
   });
   let refreshMenu = () => {};
   let refreshActions = () => {};
-  const desktopMenu = createDesktopMenu(() => { refreshMenu(); refreshActions(); });
+  const desktopMenu = createDesktopMenu(() => { refreshMenu(); refreshActions(); }, ({ message, type }) => {
+    try {
+      if (Notification.isSupported()) {
+        new Notification({ title: app.getName() + (type === "info" ? "" : " — " + type), body: message }).show();
+      }
+    } catch { console.warn("Could not display extension notification"); }
+  });
   const pi = createPiNodeClient({
     workspacePath: workspace, agentDir,
     configureSession: async ({ cwd }) => {
@@ -140,7 +146,7 @@ async function start(workspace: string, save: (update: Preferences) => void) {
     return desktopMenu.actions();
   });
   const actionRequest = z.object({ threadId: id, revision: z.number().int().nonnegative(),
-    command: z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9_.:-]{0,127}$/), location: z.enum(["sidebar", "composer"]) }).strict();
+    command: z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9_.:-]{0,127}$/), location: z.enum(["sidebar", "composer", "header", "footer"]) }).strict();
   ipcMain.handle("pi:runExtensionAction", (event, raw) => {
     assertSender(event);
     const request = actionRequest.parse(raw);
