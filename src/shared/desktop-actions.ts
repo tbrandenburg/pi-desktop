@@ -1,3 +1,5 @@
+import type { NativeApp } from "./native-apps.js";
+
 export const actionLocations = ["sidebar", "composer", "header", "footer", "right-sidebar"] as const;
 export type ActionLocation = typeof actionLocations[number];
 export type WidgetLocation = ActionLocation;
@@ -12,6 +14,7 @@ export type DesktopActions = {
   statuses: { id: string; text: string }[];
   widgets: DesktopWidget[];
   prompts: DesktopPrompt[];
+  app?: NativeApp;
 };
 export type DesktopActionRequest = { threadId: string; revision: number; command: string; location: ActionLocation; widgetId?: string };
 export type DesktopActionBridge = {
