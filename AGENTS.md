@@ -8,6 +8,8 @@
 - Keep Electron host responsibilities small: native workspace selection, validated IPC, package lifecycle, and unsupported free-standing extension UI. No HTTP/WebSocket server, fake browser bridge, new credential store, custom chat store, or parallel runtime.
 - Keep provider-specific and tool-specific extensions outside this repository's desktop branch. The official build ships no third-party or user extensions. Small desktop-native integration extensions (such as Live UI) may use the existing Pi SDK and host contribution registry; do not bundle unrelated tools. Customized distributions may supply optional native defaults via packaged resources (`docs/distributions.md`); do not add a custom extension loader or installer.
 
+- Live UI is a thin model-callable adapter to existing desktop contribution primitives, not a generative UI framework or interoperability protocol. Keep it domain-neutral and reuse the shared registry, validation, renderer and lifecycle. Do not introduce a custom component language, domain-specific widgets, executable UI payloads or parallel UI state management. Prefer native Pi extensions for programmable behavior and established standards for richer graphical interfaces when justified by a concrete need. Native extension reload must use a supported Pi/assistant-ui lifecycle and preserve project trust; no custom loader or automatic execution of newly written code.
+
 ## Security
 
 - Main process alone imports Pi Node APIs. Renderer imports only the browser-safe assistant-ui entry point; preload exposes named methods only. Keep `contextIsolation: true`, `sandbox: true`, `nodeIntegration: false`, restrictive CSP, sender/frame checks, denied arbitrary navigation and permissions.
