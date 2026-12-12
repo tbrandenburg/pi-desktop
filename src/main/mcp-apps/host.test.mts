@@ -14,6 +14,7 @@ const setup = (allowed = "thread-1") => {
   const session = createAppsSession();
   session.link("demo", {
     tools: new Map([["bump", { visibility: ["app"] }], ["show", { resourceUri: "ui://demo/a", visibility: ["model", "app"] }]]),
+    hidden: () => false,
     request: vi.fn(async (method: string) => method === "resources/read"
       ? { contents: [{ uri: "ui://demo/a", mimeType: APP_MIME, text: "<p>app</p>" }] } : { content: [] }),
   });
@@ -75,7 +76,6 @@ it("given a renderer reload when frames are cleared then live sessions keep link
   const { url } = await call("loadResource", { threadId: "thread-1", toolCallId: "call-1", uri: "ui://demo/a" }) as { url: string };
   host.clearFrames();
   expect(host.frames.serve(url).status).toBe(404);
-  expect(host.sessions.get("thread-1")!.hidesFromModel("mcp__demo__bump")).toBe(true);
   expect(await call("callTool", { threadId: "thread-1", toolCallId: "call-1", name: "bump" })).toEqual({ content: [] });
 });
 
@@ -86,4 +86,33 @@ it("given an authorized thread when another thread's tool call id is used then i
   owned2.host.sessions.set("thread-2", createAppsSession());
   await expect(owned2.call("callTool", { threadId: "thread-2", toolCallId: "call-1", name: "bump" })).rejects.toThrow("Unknown MCP app tool call");
   await expect(call("loadResource", { threadId: "thread-2", toolCallId: "call-1", uri: "ui://demo/a" })).rejects.toThrow("Thread not in selected workspace");
+});
+
+it("given a load in flight when the renderer reloads or the thread is dropped then no orphan frame is created", async () => {
+  for (const stale of ["clearFrames", "drop"] as const) {
+    const { host, call } = setup();
+    const session = host.sessions.get("thread-1")!;
+    const real = session.readApp.bind(session);
+    let release!: () => void;
+    session.readApp = async (...args) => { await new Promise<void>(resolve => { release = resolve; }); return real(...args); };
+    const loading = call("loadResource", { threadId: "thread-1", toolCallId: "call-1", uri: "ui://demo/a" });
+    await vi.waitFor(() => expect(release).toBeTypeOf("function"));
+    if (stale === "drop") host.drop("thread-1"); else host.clearFrames();
+    release();
+    await expect(loading).rejects.toThrow();
+    expect(host.frames.size()).toBe(0);
+  }
+});
+
+it("given a released or dropped thread when its old tool call id is used then reads and tool calls are refused", async () => {
+  const { host, call } = setup();
+  host.drop("thread-1");
+  await expect(call("loadResource", { threadId: "thread-1", toolCallId: "call-1", uri: "ui://demo/a" })).rejects.toThrow("No MCP app for this thread");
+  await expect(call("callTool", { threadId: "thread-1", toolCallId: "call-1", name: "bump" })).rejects.toThrow("No MCP app for this thread");
+});
+
+it("given oversized tool arguments from a guest when forwarded then the bridge rejects them before the server", async () => {
+  const { call } = setup();
+  await expect(call("callTool", { threadId: "thread-1", toolCallId: "call-1", name: "bump", arguments: { big: "x".repeat(100_001) } })).rejects.toThrow("Arguments too large");
+  expect(await call("callTool", { threadId: "thread-1", toolCallId: "call-1", name: "bump", arguments: { ok: "x".repeat(1000) } })).toEqual({ content: [] });
 });

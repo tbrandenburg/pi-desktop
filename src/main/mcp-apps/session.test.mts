@@ -2,8 +2,8 @@ import { expect, it, vi } from "vitest";
 import { createAppsSession } from "./session.mjs";
 import { APP_MIME, type AppsLink } from "./types.mjs";
 
-const link = (request: AppsLink["request"] = vi.fn(async () => ({}))): AppsLink => ({
-  request,
+const link = (request: AppsLink["request"] = vi.fn(async () => ({})), hidden: AppsLink["hidden"] = () => false): AppsLink => ({
+  request, hidden,
   tools: new Map([
     ["show", { resourceUri: "ui://demo/app", visibility: ["model", "app"] }],
     ["bump", { visibility: ["app"] }],
@@ -60,11 +60,59 @@ it("given tool visibility when an app calls tools then only app-visible tools of
   expect(request).toHaveBeenCalledTimes(1);
 });
 
-it("given an app-only tool when the model calls it then the call is hidden from the model", () => {
-  const session = bound();
-  expect(session.hidesFromModel("mcp__demo__bump")).toBe(true);
-  expect(session.hidesFromModel("mcp__demo__show")).toBe(false);
-  expect(session.hidesFromModel("bash")).toBe(false);
+it("given identical concurrent calls when their results finish then no app is bound (fail closed)", () => {
+  const session = createAppsSession();
+  session.link("demo", link());
+  session.recordResult("demo", "show", { a: 1 }, { content: [], structuredContent: { who: "first" } });
+  session.recordResult("demo", "show", { a: 1 }, { content: [], structuredContent: { who: "second" } });
+  session.onToolResult({ toolCallId: "x", input: { a: 1 }, details: { server: "demo", tool: "show" } });
+  session.onToolResult({ toolCallId: "y", input: { a: 1 }, details: { server: "demo", tool: "show" } });
+  expect([session.describe("x"), session.describe("y")]).toEqual([undefined, undefined]);
+});
+
+it("given out-of-order completions of different calls when results bind then each tool call gets its own result", async () => {
+  const read = vi.fn(async () => ({ contents: [{ uri: "ui://demo/app", mimeType: APP_MIME, text: "x" }] }));
+  const session = createAppsSession();
+  session.link("demo", link(read));
+  session.recordResult("demo", "show", { n: 2 }, { structuredContent: { n: 2 } });
+  session.recordResult("demo", "show", { n: 1 }, { structuredContent: { n: 1 } });
+  session.onToolResult({ toolCallId: "one", input: { n: 1 }, details: { server: "demo", tool: "show" } });
+  session.onToolResult({ toolCallId: "two", input: { n: 2 }, details: { server: "demo", tool: "show" } });
+  expect((await session.readApp("one", "ui://demo/app")).result).toEqual({ structuredContent: { n: 1 } });
+  expect((await session.readApp("two", "ui://demo/app")).result).toEqual({ structuredContent: { n: 2 } });
+});
+
+it("given stale unmatched results when more than the cap are recorded then memory stays bounded and a fresh call still binds", () => {
+  const session = createAppsSession();
+  session.link("demo", link());
+  for (let i = 0; i < 500; i++) session.recordResult("demo", "other", { i }, { content: [] });
+  session.recordResult("demo", "show", {}, { content: [] });
+  session.onToolResult({ toolCallId: "fresh", input: {}, details: { server: "demo", tool: "show" } });
+  expect(session.describe("fresh")).toBeDefined();
+});
+
+it("given a hidden or disabled tool when its result or an app call arrives then it fails closed", async () => {
+  const hiddenResult = createAppsSession();
+  hiddenResult.link("demo", link(undefined, tool => tool === "show"));
+  hiddenResult.recordResult("demo", "show", {}, { content: [] });
+  hiddenResult.onToolResult({ toolCallId: "h", input: {}, details: { server: "demo", tool: "show" } });
+  expect(hiddenResult.describe("h")).toBeUndefined();
+  const hiddenTool = createAppsSession();
+  const request = vi.fn(async () => ({}));
+  hiddenTool.link("demo", link(request, tool => tool === "bump"));
+  hiddenTool.recordResult("demo", "show", {}, { content: [] });
+  hiddenTool.onToolResult({ toolCallId: "ok", input: {}, details: { server: "demo", tool: "show" } });
+  await expect(hiddenTool.callTool("ok", "bump", {})).rejects.toThrow("not available to apps");
+  expect(request).not.toHaveBeenCalled();
+});
+
+it("given a failing server when an app request runs then the guest-bound error is generic and detail stays main-side", async () => {
+  const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+  const session = bound(vi.fn(async () => { throw new Error("/home/secret/path stack at server.js:1"); }));
+  await expect(session.callTool("call-1", "bump", {})).rejects.toThrow(/^Request failed$/);
+  await expect(session.readApp("call-1", "ui://demo/app")).rejects.toThrow(/^Request failed$/);
+  expect(warn).toHaveBeenCalledTimes(2);
+  warn.mockRestore();
 });
 
 it("given a closed connection when an app is used then it fails, and dispose clears all state", async () => {

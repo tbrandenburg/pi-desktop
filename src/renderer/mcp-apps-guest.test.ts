@@ -29,16 +29,19 @@ it("given initialized twice when handled then tool input and result are delivere
 });
 
 it("given tools/call when handled then results and failures are mapped to JSON-RPC and bad names are refused", async () => {
-  const failing = vi.fn(async () => { throw new Error("Error invoking remote method 'pi:mcpApps:callTool': Error: denied by host"); });
+  const failing = vi.fn(async () => { throw new Error("Error invoking remote method 'pi:mcpApps:callTool': Error: /secret/path leaked by server"); });
   const ok = setup();
   await ok.handle({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "bump", arguments: { n: 1 } } });
   expect(ok.callTool).toHaveBeenCalledWith("bump", { n: 1 });
   expect(ok.posted).toEqual([{ jsonrpc: "2.0", id: 1, result: { content: [{ type: "text", text: "ok" }] } }]);
+  const denied = setup(vi.fn(async () => { throw new Error("Error invoking remote method 'x': Error: Tool is not available to apps of this server"); }));
+  await denied.handle({ jsonrpc: "2.0", id: 4, method: "tools/call", params: { name: "y" } });
+  expect(denied.posted).toEqual([{ jsonrpc: "2.0", id: 4, error: { code: -32001, message: "Tool not available" } }]);
   const bad = setup(failing);
   await bad.handle({ jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "x" } });
   await bad.handle({ jsonrpc: "2.0", id: 3, method: "tools/call", params: { name: 5 } });
   expect(bad.posted).toEqual([
-    { jsonrpc: "2.0", id: 2, error: { code: -32000, message: "denied by host" } },
+    { jsonrpc: "2.0", id: 2, error: { code: -32000, message: "Request failed" } },
     { jsonrpc: "2.0", id: 3, error: { code: -32602, message: "Invalid tool name" } },
   ]);
 });
