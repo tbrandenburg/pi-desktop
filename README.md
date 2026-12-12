@@ -94,7 +94,8 @@ as Windows, Linux and macOS binaries — without forking or patching pi-desktop.
 ## UI extendability
 
 **Live UI ✨** — Ask the agent to create, move, update or remove desktop
-widgets, status information and prompt templates in real time. The built-in
+widgets, status information and prompt templates in real time. The agent may
+also adapt these surfaces proactively when useful to the task. The built-in
 `live_ui` tool uses the existing session-scoped UI surfaces; no restart or
 additional extension installation is needed for changes. These are plain-text
 snapshots, not background monitors. [Details and opt-out](docs/extensions.md#live-ui-built-in).
