@@ -40,6 +40,15 @@ const mainFetch = url => app.evaluate(async ({ net }, target) => {
 }, url);
 const guestFrame = () => page.frames().find(frame => frame.url().startsWith("pi-mcp-app://"));
 const rejects = (promise, pattern) => promise.then(() => assert.fail("Expected rejection " + pattern), error => assert.match(String(error), pattern));
+async function openConversation(text) {
+  // Untitled threads share a label, so find the conversation by its user message.
+  const triggers = page.locator('[data-slot="aui_thread-list-item-trigger"]');
+  for (let i = 0, found = false; i < await triggers.count() && !found; i++) {
+    await triggers.nth(i).click();
+    found = await page.locator('[data-slot="aui_user-message-root"]').filter({ hasText: text })
+      .waitFor({ timeout: 5000 }).then(() => true, () => false);
+  }
+}
 async function prompt(text, answer) {
   await page.getByRole("textbox", { name: "Message input" }).fill(text);
   await page.getByRole("button", { name: "Send message", exact: true }).click();
@@ -89,7 +98,7 @@ try {
   await guest.locator("#bump").click();
   await guest.locator("#out").filter({ hasText: /^mcp-app-bump-2$/ }).waitFor({ timeout });
   await guest.locator("#forbidden").click();
-  await guest.locator("#out").filter({ hasText: /^denied:Tool is not available to apps of this server$/ }).waitFor({ timeout });
+  await guest.locator("#out").filter({ hasText: /^denied:Tool not available$/ }).waitFor({ timeout });
   assert.equal(await guest.locator("#probe").innerText(), "pi=undefined;require=undefined;process=undefined;origin=null;parent=blocked");
   await shot("interaction");
 
@@ -125,13 +134,7 @@ try {
   await page.getByRole("button", { name: "New Thread" }).click();
   await iframe.waitFor({ state: "detached", timeout });
   assert.equal((await mainFetch(url)).status, 404, "Main must drop the frame when the thread is left");
-  // Untitled threads share a label, so find the conversation by its user message.
-  const triggers = page.locator('[data-slot="aui_thread-list-item-trigger"]');
-  for (let i = 0, found = false; i < await triggers.count() && !found; i++) {
-    await triggers.nth(i).click();
-    found = await page.locator('[data-slot="aui_user-message-root"]').filter({ hasText: "E2E_MCP_APP" })
-      .waitFor({ timeout: 5000 }).then(() => true, () => false);
-  }
+  await openConversation("E2E_MCP_APP");
   await iframe.waitFor({ timeout });
   const reopened = await iframe.getAttribute("src");
   assert.notEqual(reopened, url);
@@ -141,9 +144,28 @@ try {
   await page.locator('[data-slot="mcp-app-error"]').waitFor({ timeout });
   assert.equal(await page.getByText("1 tool call").count(), 2, "Stock tool cards remain when the app fails");
 
+  // A renderer reload drops frames only: the live session keeps its links, so visibility and apps still work.
+  const beforeReload = await iframe.first().getAttribute("src");
+  await page.reload();
+  await page.getByRole("textbox", { name: "Message input" }).waitFor({ timeout });
+  assert.equal((await mainFetch(beforeReload)).status, 404, "Reload must drop the old frames");
+  await openConversation("E2E_MCP_APP");
+  await prompt("E2E_MCP_APP_HIDDEN", "Hidden tool blocked.");
+  assert.equal((await mainFetch(beforeReload)).status, 404, "Stale state must not be recreated");
+  const frames = () => page.frames().filter(frame => frame.url().startsWith("pi-mcp-app://"));
+  const before = frames().length;
+  await prompt("E2E_MCP_APP again", "MCP app yes verified.");
+  await page.waitForFunction(count => document.querySelectorAll('[data-slot="mcp-app-frame"]').length > count, before, { timeout });
+  const fresh = frames().at(-1);
+  await fresh.locator("#bump").click();
+  await fresh.locator("#out").filter({ hasText: /^mcp-app-bump-3$/ }).waitFor({ timeout });
+  await shot("after-reload");
+
   // Deleting a thread clears its main-side app state.
+  const live = await iframe.last().getAttribute("src");
+  assert.equal((await mainFetch(live)).status, 200);
   await page.evaluate(id => window.pi.client.deleteThread(id), thread.id);
-  assert.equal((await mainFetch(reopened)).status, 404, "Thread deletion must drop its frames");
+  assert.equal((await mainFetch(live)).status, 404, "Thread deletion must drop its frames");
   await shot("after-delete");
   assert.deepEqual(errors, []);
   assert.deepEqual(fixture.failures, []);

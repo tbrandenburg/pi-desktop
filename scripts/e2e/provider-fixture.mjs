@@ -75,6 +75,10 @@ export async function startFixture() {
         assert(match, "MCP server must return its actual fixture result");
         chunk({ content: "MCP " + match[1] + " verified." });
         finish();
+      } else if (last.role === "tool" && content.includes("only available to its app")) {
+        assert(!content.includes("mcp-app-bump-"), "An app-only tool must not run for the model");
+        chunk({ content: "Hidden tool blocked." });
+        finish();
       } else if (last.role === "tool" && content.includes("mcp-app-show-ok")) {
         // Tool declarations legitimately mention the schema key; check data everywhere and field names in conversation turns.
         const wire = JSON.stringify(body), turns = JSON.stringify(body.messages);
@@ -103,6 +107,11 @@ export async function startFixture() {
         assert(body.tools.some(t => t.function?.name === "proof_confirm"), "Fixture extension must be loaded by Pi");
         chunk({ tool_calls: [{ index: 0, id: "proof-" + requests.length, type: "function",
           function: { name: "proof_confirm", arguments: "{}" } }] });
+        finish("tool_calls");
+      } else if (content.includes("E2E_MCP_APP_HIDDEN")) {
+        assert(body.tools.some(t => t.function?.name === "codemode"), "Codemode must be declared for the app-only tool probe");
+        chunk({ tool_calls: [{ index: 0, id: "mcp-hidden-" + requests.length, type: "function",
+          function: { name: "codemode", arguments: JSON.stringify({ code: "console.log(JSON.stringify(await tools.mcp__appdemo__bump({})))" }) } }] });
         finish("tool_calls");
       } else if (content.includes("E2E_MCP_APP")) {
         const names = body.tools.map(t => t.function?.name);

@@ -40,7 +40,7 @@ async function launch(workspace, restore = false) {
   pageErrors = [];
   app = await electron.launch({
     executablePath: resolve("release/linux-unpacked/pi-desktop"),
-    args: [...(restore ? [] : [workspace]), "--user-data-dir=" + dirs["user-data"], "--disable-gpu"],
+    args: [...(restore ? [] : [workspace]), "--user-data-dir=" + dirs["user-data"], "--disable-gpu", ...(process.env.E2E_ELECTRON_ARGS?.split(" ").filter(Boolean) ?? [])],
     // Observe Electron’s real appearance rather than Playwright’s default light emulation.
     colorScheme: null,
     chromiumSandbox: false, env, timeout: 45000,
@@ -57,6 +57,8 @@ async function launch(workspace, restore = false) {
     throw error;
   }
   page.on("pageerror", e => pageErrors.push(e.message));
+  // Headless Ozone (local runs without Xvfb) opens a zero-sized window.
+  if (process.env.E2E_ELECTRON_ARGS) await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setContentSize(1100, 760));
   await composer().waitFor({ state: "visible", timeout: 30000 });
   await page.locator(".pi-desktop-title").filter({ hasText: /^pi-desktop$/ }).waitFor();
   assert.equal(await page.title(), "pi-desktop");
