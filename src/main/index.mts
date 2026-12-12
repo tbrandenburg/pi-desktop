@@ -72,7 +72,8 @@ async function start(workspace: string, save: (update: Preferences) => void) {
     return response === 0;
   });
   let refreshMenu = () => {};
-  const desktopMenu = createDesktopMenu(() => refreshMenu());
+  let refreshActions = () => {};
+  const desktopMenu = createDesktopMenu(() => { refreshMenu(); refreshActions(); });
   const pi = createPiNodeClient({
     workspacePath: workspace, agentDir,
     configureSession: async ({ cwd }) => {
@@ -105,6 +106,9 @@ async function start(workspace: string, save: (update: Preferences) => void) {
       contextIsolation: true, sandbox: true, nodeIntegration: false,
     },
   });
+  refreshActions = () => {
+    if (!win.isDestroyed()) win.webContents.send("pi:desktopActions", desktopMenu.actions());
+  };
   win.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
   win.webContents.on("will-navigate", (event) => event.preventDefault());
   win.webContents.session.setPermissionRequestHandler((_contents, _permission, callback) => callback(false));
@@ -133,6 +137,17 @@ async function start(workspace: string, save: (update: Preferences) => void) {
   ipcMain.handle("pi:setMenuThread", (event, raw) => {
     assertSender(event);
     desktopMenu.select(id.nullable().parse(raw));
+    return desktopMenu.actions();
+  });
+  const actionRequest = z.object({ threadId: id, revision: z.number().int().nonnegative(),
+    command: z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9_.:-]{0,127}$/), location: z.enum(["sidebar", "composer"]) }).strict();
+  ipcMain.handle("pi:runExtensionAction", (event, raw) => {
+    assertSender(event);
+    const request = actionRequest.parse(raw);
+    return desktopMenu.runAction(request, async (threadId, command, available) => {
+      try { await executeMenuCommand(threadId, command, available); }
+      catch { throw new Error("Could not execute extension command."); }
+    });
   });
   ipcMain.handle("pi:workspace", (event) => { assertSender(event); return workspace; });
   // Load Pi-backed credential management only after the active profile is set.
