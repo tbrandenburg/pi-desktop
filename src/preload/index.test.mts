@@ -103,7 +103,7 @@ it("forwards only named extension action operations and hides IPC event data", a
   const listener = vi.fn();
   const stop = bridge.onDesktopActions(listener);
   const [channel, receive] = transport.on.mock.calls.at(-1)!;
-  const snapshot = { threadId: "thread", revision: 1, items: [], statuses: [{ id: "git", text: "main" }], widgets: [{ id: "project", title: "Project", lines: ["Ready"] }] };
+  const snapshot = { threadId: "thread", revision: 1, items: [], statuses: [{ id: "git", text: "main" }], widgets: [{ id: "project", title: "Project", lines: ["Ready"], location: "composer" }] };
   expect(channel).toBe("pi:desktopActions");
   receive({ sender: "fixture" }, snapshot);
   expect(listener).toHaveBeenCalledWith(snapshot);

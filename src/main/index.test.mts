@@ -53,6 +53,20 @@ beforeAll(async () => {
   await mkdir(join(agentDir, "extensions"));
   await writeFile(join(agentDir, "extensions", "menu-fixture.ts"), `export default function(pi) {
     pi.registerCommand("menu-fixture", { handler: async () => pi.setSessionName("Menu fixture executed") });
+    pi.registerCommand("multi-fixture", { handler: async () => pi.setSessionName("Multi fixture executed") });
+    pi.registerCommand("setup-multi", { handler: async () => {
+      pi.events.emit("pi-desktop:menu", { command: "multi-fixture", label: "Multi", locations: ["menu", "sidebar", "composer", "sidebar"] });
+      pi.events.emit("pi-desktop:menu", { command: "multi-fixture", label: "Invalid", location: "header", locations: ["footer"], replace: true });
+      pi.events.emit("pi-desktop:widget", { id: "context", lines: ["Context"], location: "composer" });
+    } });
+    pi.registerCommand("update-multi", { handler: async () => {
+      pi.events.emit("pi-desktop:menu", { command: "multi-fixture", label: "Retry", locations: ["sidebar", "footer"], replace: true });
+      pi.events.emit("pi-desktop:widget", { id: "context", lines: ["Moved"], location: "sidebar" });
+    } });
+    pi.registerCommand("remove-multi", { handler: async () => {
+      pi.events.emit("pi-desktop:menu", { command: "multi-fixture", label: null });
+      pi.events.emit("pi-desktop:widget", { id: "context", lines: null });
+    } });
     pi.registerCommand("sidebar-fixture", { handler: async () => pi.setSessionName("Sidebar fixture executed") });
     pi.registerCommand("composer-fixture", { handler: async () => pi.setSessionName("Composer fixture executed") });
     pi.registerCommand("header-fixture", { handler: async () => {
@@ -284,7 +298,7 @@ it("publishes only selected session actions and guards renderer invocations", as
     { label: "Composer", command: "composer-fixture", location: "composer", enabled: true },
     { label: "Header", command: "header-fixture", location: "header", enabled: true },
     { label: "Footer", command: "footer-fixture", location: "footer", enabled: true },
-  ], statuses: [{ id: "git", text: a }], widgets: [{ id: "project", title: "Project", lines: ["Initial line"] }] });
+  ], statuses: [{ id: "git", text: a }], widgets: [{ id: "project", title: "Project", lines: ["Initial line"], location: "sidebar" }] });
   expect(first.items).toHaveLength(4);
   expect(shell.contents.send).toHaveBeenLastCalledWith("pi:desktopActions", first);
   const request = { threadId: a, revision: first.revision, command: "sidebar-fixture", location: "sidebar" };
@@ -315,14 +329,14 @@ it("updates and clears selected session text and delivers only live selected not
   const select = (id: string | null) => call("setMenuThread", id) as Snapshot;
   const initial = select(a);
   expect(initial.statuses).toEqual([{ id: "git", text: a }]);
-  expect(initial.widgets).toEqual([{ id: "project", title: "Project", lines: ["Initial line"] }]);
+  expect(initial.widgets).toEqual([{ id: "project", title: "Project", lines: ["Initial line"], location: "sidebar" }]);
   expect(shell.notificationShow).not.toHaveBeenCalled();
   await call("sendMessage", b, { content: "/header-fixture" });
   expect(shell.notificationShow).not.toHaveBeenCalled();
   expect(select(a)).toEqual(initial);
   const updatedB = select(b);
   expect(updatedB.statuses).toEqual([{ id: "git", text: "Updated" }]);
-  expect(updatedB.widgets).toEqual([{ id: "project", title: "project", lines: ["Updated line"] }]);
+  expect(updatedB.widgets).toEqual([{ id: "project", title: "project", lines: ["Updated line"], location: "sidebar" }]);
   expect(shell.notificationShow).not.toHaveBeenCalled();
   const current = select(a);
   await call("runExtensionAction", { threadId: a, revision: current.revision, command: "header-fixture", location: "header" });
@@ -341,4 +355,54 @@ it("updates and clears selected session text and delivers only live selected not
   expect(select(b)).toMatchObject({ items: [], statuses: [], widgets: [] });
   select(null);
   await call("deleteThread", a);
+});
+
+it("supports multiple locations, explicit replacement, removal and widget moves without reviving stale actions", async () => {
+  type Snapshot = import("../shared/desktop-actions.js").DesktopActions;
+  type Item = { label?: string; enabled?: boolean; click?: () => void; submenu?: Item[] };
+  const menu = () => (shell.menu.buildFromTemplate.mock.calls.at(-1)?.[0] as Item[] | undefined)?.find(i => i.label === "Extensions")?.submenu ?? [];
+  const a = (await call("createThread") as { metadata: { id: string } }).metadata.id;
+  const b = (await call("createThread") as { metadata: { id: string } }).metadata.id;
+  const select = (id: string | null) => call("setMenuThread", id) as Snapshot;
+  const multi = (snapshot: Snapshot) => snapshot.items.filter(item => item.command === "multi-fixture");
+  const invoke = (command: string) => call("sendMessage", a, { content: "/" + command });
+  select(a);
+  await invoke("setup-multi");
+  const first = select(a);
+  expect(multi(first)).toEqual([
+    { command: "multi-fixture", label: "Multi", location: "sidebar", enabled: true },
+    { command: "multi-fixture", label: "Multi", location: "composer", enabled: true },
+  ]);
+  expect(first.widgets).toContainEqual({ id: "context", title: "context", lines: ["Context"], location: "composer" });
+  expect(menu().filter(item => item.label === "Multi")).toHaveLength(1);
+  const staleMenu = menu().find(item => item.label === "Multi")!.click!;
+  expect(multi(select(b))).toEqual([]);
+  expect(select(b).widgets.some(widget => widget.id === "context")).toBe(false);
+  select(a);
+  await invoke("update-multi");
+  const updated = select(a);
+  expect(multi(updated)).toEqual([
+    { command: "multi-fixture", label: "Retry", location: "sidebar", enabled: true },
+    { command: "multi-fixture", label: "Retry", location: "footer", enabled: true },
+  ]);
+  expect(updated.widgets).toContainEqual({ id: "context", title: "context", lines: ["Moved"], location: "sidebar" });
+  expect(menu().some(item => item.label === "Multi" || item.label === "Retry")).toBe(false);
+  staleMenu();
+  await call("runExtensionAction", { threadId: a, revision: first.revision, command: "multi-fixture", location: "sidebar" });
+  await call("runExtensionAction", { threadId: a, revision: updated.revision, command: "multi-fixture", location: "composer" });
+  expect((await call("getThread", a) as { metadata: { title: string } }).metadata.title).not.toBe("Multi fixture executed");
+  await call("runExtensionAction", { threadId: a, revision: updated.revision, command: "multi-fixture", location: "footer" });
+  expect((await call("getThread", a) as { metadata: { title: string } }).metadata.title).toBe("Multi fixture executed");
+  await call("renameThread", a, "After execution");
+  await invoke("remove-multi");
+  const removed = select(a);
+  expect(multi(removed)).toEqual([]);
+  expect(removed.widgets.some(widget => widget.id === "context")).toBe(false);
+  await call("runExtensionAction", { threadId: a, revision: removed.revision, command: "multi-fixture", location: "footer" });
+  expect((await call("getThread", a) as { metadata: { title: string } }).metadata.title).toBe("After execution");
+  await invoke("multi-fixture");
+  expect((await call("getThread", a) as { metadata: { title: string } }).metadata.title).toBe("Multi fixture executed");
+  select(null);
+  await call("deleteThread", a);
+  await call("deleteThread", b);
 });

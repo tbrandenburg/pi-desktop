@@ -15,7 +15,7 @@ import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { ApiKeyDialog } from "./api-key-dialog";
 import { missingApiKey } from "./auth-error";
-import type { ActionLocation, DesktopActions, DesktopActionBridge } from "../shared/desktop-actions.js";
+import type { ActionLocation, WidgetLocation, DesktopActions, DesktopActionBridge } from "../shared/desktop-actions.js";
 import type { ApiKeyMenuBridge } from "../shared/api-keys.js";
 import "./styles.css";
 import "./branding/styles.css";
@@ -66,9 +66,10 @@ function App() {
             </div>
           </div>}
           <div className="flex min-h-0 flex-1">
-            <aside className="pi-desktop-sidebar shrink-0 overflow-auto border-r p-2"><ThreadList /><ExtensionActions location="sidebar" /><SidebarWidgets /></aside>
+            <aside className="pi-desktop-sidebar shrink-0 overflow-auto border-r p-2"><ThreadList /><ExtensionActions location="sidebar" /><ExtensionWidgets location="sidebar" /></aside>
             <main className="pi-desktop-main flex min-w-0 flex-1 flex-col">
               <div className="min-h-0 flex-1"><AuthUi.Provider value={{ revision: authRevision, report: reportAuthError }}><Thread components={threadComponents} /></AuthUi.Provider></div>
+              <ExtensionWidgets location="composer" />
               <HostUi />
             </main>
           </div>
@@ -133,11 +134,12 @@ function ExtensionActions({ location }: { location: ActionLocation }) {
   </section>;
 }
 
-function SidebarWidgets() {
-  const widgets = useContext(ActionsUi)?.widgets;
+function ExtensionWidgets({ location }: { location: WidgetLocation }) {
+  const widgets = useContext(ActionsUi)?.widgets.filter(widget => widget.location === location);
   if (!widgets?.length) return null;
-  return <section aria-label="Sidebar widgets" className="mt-2 flex flex-col gap-2 border-t pt-2">
-    {widgets.map(widget => <div key={widget.id} className="rounded-md border p-2 text-xs">
+  return <section aria-label={location === "sidebar" ? "Sidebar widgets" : "Composer widgets"}
+    className={location === "sidebar" ? "mt-2 flex flex-col gap-2 border-t pt-2" : "max-h-32 shrink-0 overflow-auto border-t px-3 py-2 flex flex-wrap gap-2"}>
+    {widgets.map(widget => <div key={widget.id} className="min-w-0 max-w-full rounded-md border p-2 text-xs">
       <div className="font-medium break-words">{widget.title}</div>
       {widget.lines.map((line, index) => <div key={index} className="whitespace-pre-wrap break-words text-muted-foreground">{line}</div>)}
     </div>)}
