@@ -32,6 +32,7 @@ export function wrapTransport(inner: Transport, server: string, session: AppsSes
   const own = new Map<string, { resolve: (value: unknown) => void; reject: (error: Error) => void }>();
   const tools = new Map<string, ToolMeta>();
   let counter = 0;
+  let staged: Map<string, ToolMeta> | undefined;
   let deliver: ((message: Parameters<Transport["send"]>[0]) => void) | undefined;
   const rejectOwn = (reason: string) => {
     for (const pending of own.values()) pending.reject(new Error(reason));
@@ -63,11 +64,17 @@ export function wrapTransport(inner: Transport, server: string, session: AppsSes
     const result = record(message.result);
     if (!result) return;
     if (request.method === "tools/list" && Array.isArray(result.tools)) {
-      if (request.params?.cursor === undefined) tools.clear();
+      // Pages are staged and swapped in only after the last one: a failed or partial refresh never changes the live map.
+      if (request.params?.cursor === undefined) staged = new Map();
+      if (!staged) return;
       for (const tool of result.tools) {
         const item = record(tool);
-        if (typeof item?.name === "string") tools.set(item.name, toolMeta(item));
+        if (typeof item?.name === "string") staged.set(item.name, toolMeta(item));
       }
+      if (typeof result.nextCursor === "string" && result.nextCursor !== "") return;
+      tools.clear();
+      for (const [name, meta] of staged) tools.set(name, meta);
+      staged = undefined;
     } else if (request.method === "tools/call" && typeof request.params?.name === "string" && tools.get(request.params.name)?.resourceUri) {
       session.recordResult(server, request.params.name, record(request.params.arguments) ?? {}, result);
     }
@@ -75,12 +82,15 @@ export function wrapTransport(inner: Transport, server: string, session: AppsSes
   return {
     start: () => inner.start(),
     send(message, options) {
+      // Pi's client never batches; a batch would bypass the per-call guard below.
+      if (Array.isArray(message)) return Promise.reject(new Error("JSON-RPC batches are not supported"));
       const raw = record(message) ?? {};
       if (typeof raw.method !== "string") return inner.send(message, options);
       const name = record(raw.params)?.name;
       // Pi-originated calls (model, codemode, nested) may not reach tools hidden from the model, whatever their Pi name.
       if (raw.method === "tools/call" && raw.id !== undefined && typeof name === "string" && tools.has(name) && !tools.get(name)?.visibility.includes("model")) {
         const reply = { jsonrpc: "2.0", id: raw.id, error: { code: -32602, message: BLOCKED } } as Message;
+        if (!deliver) return Promise.reject(new Error(BLOCKED));
         queueMicrotask(() => deliver?.(reply));
         return Promise.resolve();
       }

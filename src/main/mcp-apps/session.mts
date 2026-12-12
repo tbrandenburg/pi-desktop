@@ -22,7 +22,9 @@ export function createAppsSession() {
   // Detail stays main-side; the guest only ever sees fixed messages.
   const failed = (error: unknown): never => {
     if (error instanceof AppError) throw error;
-    console.warn("MCP app request failed", error instanceof Error ? error.message : "unknown error");
+    // Server and HTTP error text can carry secrets: log a fixed string and the JSON-RPC code only.
+    const code = (error as { code?: unknown } | undefined)?.code;
+    console.warn("MCP app request failed", typeof code === "number" ? code : "no code");
     throw new AppError(FAILED);
   };
   const find = (toolCallId: string) => {
