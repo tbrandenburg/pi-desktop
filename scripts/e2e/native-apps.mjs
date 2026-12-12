@@ -132,6 +132,10 @@ try {
   await prompt("E2E_NATIVE_APP after restore","Native app verified.");
   assert.equal(fixture.requests.length,beforeCommands+1);
   const beforeDelete=await iframe().getAttribute("src");
+  if (process.env.PI_DESKTOP_LIBRARY_PROBE === "1") {
+    const { compareLibraries } = await import("./library-comparison.mjs");
+    await compareLibraries({ app, page, threadId: thread.id, url: beforeDelete });
+  }
   await page.evaluate(id=>window.pi.client.deleteThread(id),thread.id);
   await released(beforeDelete);
   assert.deepEqual(errors,[]);
