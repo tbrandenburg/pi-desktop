@@ -48,6 +48,22 @@ beforeAll(async () => {
   other = join(root, "other");
   const agentDir = join(root, "agent");
   await Promise.all([workspace, other, agentDir].map(p => mkdir(p, { recursive: true })));
+  await mkdir(join(agentDir, "extensions"));
+  await writeFile(join(agentDir, "extensions", "menu-fixture.ts"), `export default function(pi) {
+    pi.registerCommand("menu-fixture", { handler: async () => pi.setSessionName("Menu fixture executed") });
+    pi.registerCommand("sidebar-fixture", { handler: async () => pi.setSessionName("Sidebar fixture executed") });
+    pi.registerCommand("composer-fixture", { handler: async () => pi.setSessionName("Composer fixture executed") });
+    pi.on("session_start", (_event, ctx) => {
+      pi.events.emit("pi-desktop:menu", { label: ctx.sessionManager.getSessionId(), command: "menu-fixture" });
+      pi.events.emit("pi-desktop:menu", { label: "Duplicate", command: "menu-fixture" });
+      pi.events.emit("pi-desktop:menu", { label: "Missing", command: "missing" });
+      pi.events.emit("pi-desktop:menu", { label: "", command: "menu-fixture" });
+      pi.events.emit("pi-desktop:menu", { label: "Sidebar " + ctx.sessionManager.getSessionId(), command: "sidebar-fixture", location: "sidebar" });
+      pi.events.emit("pi-desktop:menu", { label: "Composer", command: "composer-fixture", location: "composer" });
+      pi.events.emit("pi-desktop:menu", { label: "Invalid location", command: "missing", location: "header" });
+      pi.events.emit("pi-desktop:menu", { label: "Missing sidebar", command: "missing", location: "sidebar" });
+    });
+  }`);
   originalArgv = process.argv;
   process.argv = ["pi-desktop", "--inspect=0", workspace];
   vi.stubEnv("PI_CODING_AGENT_DIR", agentDir);
@@ -206,4 +222,60 @@ it("opens native Pi documentation and resets the warning without changing other 
   const previous = JSON.parse(await readFile(prefs, "utf8"));
   help.find(item => item.label === "Reset security warning")!.click!();
   expect(JSON.parse(await readFile(prefs, "utf8"))).toEqual({ ...previous, dismissSecurityNotice: false });
+});
+
+it("contributes only registered commands to the selected real session", async () => {
+  type Item = { label?: string; enabled?: boolean; click?: () => void; submenu?: Item[] };
+  const menu = () => (shell.menu.buildFromTemplate.mock.calls.at(-1)?.[0] as Item[] | undefined)?.find(i => i.label === "Extensions");
+  const a = (await call("createThread") as { metadata: { id: string } }).metadata.id;
+  const b = (await call("createThread") as { metadata: { id: string } }).metadata.id;
+  expect(() => shell.handlers.get("pi:setMenuThread")!({ sender: {}, senderFrame: shell.frame }, a)).toThrow("Untrusted IPC sender");
+  expect(() => call("setMenuThread", { id: a })).toThrow();
+  call("setMenuThread", a);
+  expect(menu()?.submenu?.map(i => i.label)).toEqual([a]);
+  const stale = menu()!.submenu![0]!.click!;
+  call("setMenuThread", b);
+  expect(menu()?.submenu?.map(i => i.label)).toEqual([b]);
+  stale();
+  expect((await call("getThread", a) as { metadata: { title?: string } }).metadata.title).not.toBe("Menu fixture executed");
+  expect(menu()?.submenu?.[0]?.enabled).toBe(true);
+  await call("deleteThread", b);
+  expect(menu()).toBeUndefined();
+  call("setMenuThread", a);
+  expect(menu()?.submenu?.[0]?.label).toBe(a);
+  call("setMenuThread", null);
+  expect(menu()).toBeUndefined();
+  await call("deleteThread", a);
+});
+
+it("publishes only selected session actions and guards renderer invocations", async () => {
+  type Snapshot = import("../shared/desktop-actions.js").DesktopActions;
+  const a = (await call("createThread") as { metadata: { id: string } }).metadata.id;
+  const b = (await call("createThread") as { metadata: { id: string } }).metadata.id;
+  const first = call("setMenuThread", a) as Snapshot;
+  expect(first).toMatchObject({ threadId: a, items: [
+    { label: "Sidebar " + a, command: "sidebar-fixture", location: "sidebar", enabled: true },
+    { label: "Composer", command: "composer-fixture", location: "composer", enabled: true },
+  ] });
+  expect(first.items).toHaveLength(2);
+  expect(shell.contents.send).toHaveBeenLastCalledWith("pi:desktopActions", first);
+  const request = { threadId: a, revision: first.revision, command: "sidebar-fixture", location: "sidebar" };
+  const handler = shell.handlers.get("pi:runExtensionAction")!;
+  expect(() => handler({ sender: {}, senderFrame: shell.frame }, request)).toThrow("Untrusted IPC sender");
+  expect(() => call("runExtensionAction", { ...request, command: "sidebar-fixture args" })).toThrow();
+  expect(() => call("runExtensionAction", { ...request, location: "menu" })).toThrow();
+  const second = call("setMenuThread", b) as Snapshot;
+  expect(second.items[0]?.label).toBe("Sidebar " + b);
+  await call("runExtensionAction", request);
+  const again = call("setMenuThread", a) as Snapshot;
+  await call("runExtensionAction", request);
+  await call("runExtensionAction", { ...request, revision: again.revision, command: "menu-fixture" });
+  await call("runExtensionAction", { ...request, revision: again.revision, location: "composer" });
+  expect((await call("getThread", a) as { metadata: { title?: string } }).metadata.title).not.toBe("Sidebar fixture executed");
+  expect((await call("getThread", a) as { metadata: { title?: string } }).metadata.title).not.toBe("Menu fixture executed");
+  await call("deleteThread", a);
+  expect((call("setMenuThread", a) as Snapshot).items).toEqual([]);
+  await call("runExtensionAction", { ...request, revision: again.revision });
+  expect((call("setMenuThread", null) as Snapshot).items).toEqual([]);
+  await call("deleteThread", b);
 });

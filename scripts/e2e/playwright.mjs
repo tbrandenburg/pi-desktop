@@ -144,6 +144,16 @@ try {
   if (!live) {
     fixture = await startFixture();
     await mkdir(join(dirs.agent, "extensions"));
+    await writeFile(join(dirs.agent, "extensions", "menu-fixture.ts"), `export default function(pi) {
+      pi.registerCommand("menu-fixture", { handler: async () => pi.setSessionName("Menu fixture executed") });
+      pi.registerCommand("sidebar-fixture", { handler: async () => pi.setSessionName("Sidebar fixture executed") });
+      pi.registerCommand("composer-fixture", { handler: async () => pi.setSessionName("Composer fixture executed") });
+      pi.on("session_start", () => {
+        pi.events.emit("pi-desktop:menu", { label: "Test action", command: "menu-fixture" });
+        pi.events.emit("pi-desktop:menu", { label: "Sidebar action", command: "sidebar-fixture", location: "sidebar" });
+        pi.events.emit("pi-desktop:menu", { label: "Composer action", command: "composer-fixture", location: "composer" });
+      });
+    }`);
     await copyFile(fileURLToPath(new URL("./proof-confirm.ts", import.meta.url)), join(dirs.agent, "extensions", "proof-confirm.ts"));
     await mkdir(join(dirs.agent, "prompts"));
     await mkdir(join(dirs.agent, "skills", "proof-skill"), { recursive: true });
@@ -188,6 +198,7 @@ try {
   await launch(dirs.workspace);
   if (!live) {
     await expectAppearance("system");
+    assert.equal(await app.evaluate(({ Menu }) => Menu.getApplicationMenu().items.some(i => i.label === "Extensions")), false);
     await chooseAppearance("Light");
     await screenshot("appearance-light");
     await chooseAppearance("Dark");
@@ -338,9 +349,9 @@ try {
       ["E2E_DENY", "Deny", "Denial recorded."], ["E2E_APPROVE", "Allow", "Approval recorded."],
     ]) {
       await send(prompt);
-      const approval = page.locator('[data-slot="tool-fallback-approval"]');
-      await approval.waitFor({ timeout });
-      assert.match(await approval.innerText(), /Allow fixture tool/);
+      // The approval shell can mount before the asynchronous host request is projected.
+      const approval = page.locator('[data-slot="tool-fallback-approval"]').filter({ hasText: /Allow fixture tool/ });
+      await approval.getByText(/Proof approval\s+Allow fixture tool\?/).waitFor({ state: "visible", timeout });
       const before = fixture.requests.length;
       await screenshot("03-" + button.toLowerCase() + "-pending");
       await approval.getByRole("button", { name: button, exact: true }).click();
@@ -386,6 +397,23 @@ try {
     // Default codemode exposure must work in the real reopened desktop session.
     await send("E2E_MCP_CODEMODE");
     await answer("MCP echo verified.");
+    const beforeMenu = fixture.requests.length;
+    await app.evaluate(({ Menu, BrowserWindow }) => {
+      const menu = Menu.getApplicationMenu().items.find(i => i.label === "Extensions");
+      const item = menu?.submenu.items.find(i => i.label === "Test action");
+      if (!item?.enabled) throw new Error("Missing enabled native extension menu item");
+      item.click(item, BrowserWindow.getFocusedWindow(), {});
+    });
+    await page.waitForFunction(async id => (await window.pi.client.getThread(id)).metadata.title === "Menu fixture executed", thread.id);
+    assert.equal(fixture.requests.length, beforeMenu, "Menu command must not invoke a model");
+    await screenshot("07a-extension-menu");
+    const sidebarAction = page.getByRole("button", { name: "Sidebar action", exact: true });
+    await sidebarAction.click({ timeout });
+    await page.waitForFunction(async id => (await window.pi.client.getThread(id)).metadata.title === "Sidebar fixture executed", thread.id);
+    await page.getByLabel("Extension actions", { exact: true }).selectOption("composer-fixture", { timeout });
+    await page.waitForFunction(async id => (await window.pi.client.getThread(id)).metadata.title === "Composer fixture executed", thread.id);
+    assert.equal(fixture.requests.length, beforeMenu, "Sidebar and composer commands must not invoke a model");
+    await screenshot("07b-extension-actions");
   }
   await close();
   await launch(dirs.other);
@@ -408,6 +436,14 @@ try {
   console.error(error);
   if (fixture?.failures.length) console.error("Fixture errors:", fixture.failures);
   process.exitCode = 1;
+  // A failed assertion may leave a tool waiting for approval, which can block
+  // graceful shutdown. Terminate only this test-owned Electron child after
+  // collecting diagnostics; the successful path still closes normally.
+  if (app) {
+    app.process().kill("SIGKILL");
+    app = undefined;
+    page = undefined;
+  }
 } finally {
   try { await close(); } finally {
     await fixture?.close();

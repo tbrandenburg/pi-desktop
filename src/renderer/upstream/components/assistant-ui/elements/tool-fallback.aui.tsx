@@ -157,6 +157,15 @@ function ToolFallbackTrigger({
   const isRunning = statusType === "running";
   const isCancelled =
     status?.type === "incomplete" && status.reason === "cancelled";
+  // The run stopped before the call returned and no tool error was
+  // reported, so the outcome of the call is unknown: its request may
+  // still have reached the tool.
+  const isInterrupted = statusType === "incomplete" && !isCancelled && !isError;
+  const incompleteLabel = isCancelled
+    ? "Cancelled"
+    : isInterrupted
+      ? "Interrupted"
+      : "Failed";
 
   const Icon = statusIconMap[statusType];
   const label =
@@ -167,7 +176,7 @@ function ToolFallbackTrigger({
         : statusType === "requires-action"
           ? "Waiting on tool"
           : statusType === "incomplete"
-            ? `${isCancelled ? "Cancelled" : "Failed"} tool`
+            ? `${incompleteLabel} tool`
             : "Used tool";
 
   return (
@@ -184,7 +193,8 @@ function ToolFallbackTrigger({
         className={cn(
           "aui-tool-fallback-trigger-icon size-4 shrink-0",
           isCancelled && "text-muted-foreground",
-          isRunning && "animate-spin [animation-duration:0.6s]",
+          isRunning &&
+            "animate-spin [animation-duration:0.6s] motion-reduce:animate-none",
         )}
       />
       <span
@@ -225,6 +235,7 @@ function ToolFallbackContent({
         "group/collapsible-content ease-[cubic-bezier(0.32,0.72,0,1)] motion-reduce:animate-none",
         "data-closed:animate-collapsible-up",
         "data-open:animate-collapsible-down",
+        "motion-reduce:data-closed:animate-none motion-reduce:data-open:animate-none",
         "data-closed:fill-mode-forwards",
         "data-closed:pointer-events-none",
         "[--tw-duration:var(--animation-duration)]",
@@ -238,6 +249,7 @@ function ToolFallbackContent({
           "group-data-open/collapsible-content:animate-in group-data-open/collapsible-content:fade-in-0 group-data-open/collapsible-content:blur-in-[2px] group-data-open/collapsible-content:slide-in-from-top-1",
           "group-data-closed/collapsible-content:animate-out group-data-closed/collapsible-content:fade-out-0 group-data-closed/collapsible-content:blur-out-[2px] group-data-closed/collapsible-content:slide-out-to-top-1",
           "group-data-closed/collapsible-content:animation-duration-(--animation-duration) group-data-open/collapsible-content:animation-duration-(--animation-duration)",
+          "motion-reduce:group-data-closed/collapsible-content:animate-none motion-reduce:group-data-open/collapsible-content:animate-none",
         )}
       >
         {children}
@@ -452,20 +464,12 @@ const receiptIcons = {
 function ToolFallbackApprovalReceipt({
   approval,
   className,
-  focusReceiptRef,
   receiptRef,
   ...props
 }: React.ComponentPropsWithoutRef<"div"> & {
   approval: NonNullable<ToolCallMessagePart["approval"]>;
-  focusReceiptRef: React.MutableRefObject<string | null | undefined>;
-  receiptRef: React.MutableRefObject<HTMLDivElement | null>;
+  receiptRef: React.RefCallback<HTMLDivElement>;
 }) {
-  useLayoutEffect(() => {
-    const shouldFocus = focusReceiptRef.current === approval.id;
-    focusReceiptRef.current = null;
-    if (shouldFocus) receiptRef.current?.focus({ preventScroll: true });
-  }, [approval.id, focusReceiptRef, receiptRef]);
-
   const receipt = approvalReceipt(approval);
   const Icon = receiptIcons[receipt.outcome];
   const notes = [
@@ -787,6 +791,16 @@ function ToolFallbackApprovalImpl({
     forwardedRef,
     () => pendingGroupRef.current ?? receiptRef.current,
   );
+  const setReceipt = useCallback(
+    (element: HTMLDivElement | null) => {
+      receiptRef.current = element;
+      if (!element) return;
+      const shouldFocus = focusReceiptRef.current === approval?.id;
+      focusReceiptRef.current = null;
+      if (shouldFocus) element.focus({ preventScroll: true });
+    },
+    [approval?.id],
+  );
   const setPendingGroup = useCallback(
     (element: HTMLDivElement | null) => {
       const group = pendingGroupRef.current;
@@ -818,8 +832,7 @@ function ToolFallbackApprovalImpl({
     return (
       <ToolFallbackApprovalReceipt
         approval={approval}
-        receiptRef={receiptRef}
-        focusReceiptRef={focusReceiptRef}
+        receiptRef={setReceipt}
         className={className}
         {...props}
       />

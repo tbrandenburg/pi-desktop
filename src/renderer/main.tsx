@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useEffect, useState } from "react";
+import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { AssistantRuntimeProvider, useAui, useAuiState } from "@assistant-ui/react";
 import {
@@ -15,17 +15,19 @@ import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { ApiKeyDialog } from "./api-key-dialog";
 import { missingApiKey } from "./auth-error";
+import type { ActionLocation, DesktopActions, DesktopActionBridge } from "../shared/desktop-actions.js";
 import type { ApiKeyMenuBridge } from "../shared/api-keys.js";
 import "./styles.css";
 import "./branding/styles.css";
 
 declare global {
-  interface Window { pi: ApiKeyMenuBridge & { client: PiClient; workspace(): Promise<string>; version(): Promise<string>; appName(): Promise<string> } }
+  interface Window { pi: ApiKeyMenuBridge & DesktopActionBridge & { client: PiClient; workspace(): Promise<string>; version(): Promise<string>; appName(): Promise<string> } }
 }
 const client = window.pi.client;
 // Optional build-time asset; absent in the official distribution.
 const logo = import.meta.glob<string>("./branding/logo.png", { eager: true, query: "?url", import: "default" })["./branding/logo.png"];
-const threadComponents = { ComposerExtra: ModelPicker };
+const threadComponents = { ComposerExtra: () => <><ModelPicker /><ExtensionActions location="composer" /></> };
+const ActionsUi = createContext<DesktopActions | null>(null);
 const AuthUi = createContext<{ revision: number; report: (error: unknown) => boolean }>({ revision: 0, report: () => false });
 
 function App() {
@@ -47,6 +49,7 @@ function App() {
   const runtime = usePiRuntime({ client, onError: e => setError(String(e)) });
   return (
     <AssistantRuntimeProvider runtime={runtime}>
+      <DesktopActionsProvider>
       <TooltipProvider>
         <div className="pi-desktop-root flex h-dvh flex-col">
           <header className="pi-desktop-header flex items-center gap-3 border-b px-4 py-2 text-sm">
@@ -62,7 +65,7 @@ function App() {
             </div>
           </div>}
           <div className="flex min-h-0 flex-1">
-            <aside className="pi-desktop-sidebar shrink-0 overflow-auto border-r p-2"><ThreadList /></aside>
+            <aside className="pi-desktop-sidebar shrink-0 overflow-auto border-r p-2"><ThreadList /><ExtensionActions location="sidebar" /></aside>
             <main className="pi-desktop-main flex min-w-0 flex-1 flex-col">
               <div className="min-h-0 flex-1"><AuthUi.Provider value={{ revision: authRevision, report: reportAuthError }}><Thread components={threadComponents} /></AuthUi.Provider></div>
               <HostUi />
@@ -74,8 +77,57 @@ function App() {
           setError(value => missingApiKey(value) ? "" : value);
         }} />
       </TooltipProvider>
+      </DesktopActionsProvider>
     </AssistantRuntimeProvider>
   );
+}
+
+function DesktopActionsProvider({ children }: { children: ReactNode }) {
+  const threadId = useAuiState(s => s.threadListItem.externalId ?? s.threadListItem.remoteId) ?? null;
+  const [snapshot, setSnapshot] = useState<DesktopActions | null>(null);
+  useEffect(() => {
+    let active = true;
+    const receive = (next: DesktopActions) => {
+      if (active && next.threadId === threadId) {
+        setSnapshot(previous => previous && previous.revision > next.revision ? previous : next);
+      }
+    };
+    const stop = window.pi.onDesktopActions(receive);
+    void window.pi.setMenuThread(threadId).then(receive).catch(console.error);
+    return () => {
+      active = false;
+      stop();
+      void window.pi.setMenuThread(null).catch(console.error);
+    };
+  }, [threadId]);
+  return <ActionsUi.Provider value={snapshot?.threadId === threadId ? snapshot : null}>{children}</ActionsUi.Provider>;
+}
+
+function ExtensionActions({ location }: { location: ActionLocation }) {
+  const snapshot = useContext(ActionsUi);
+  const items = snapshot?.items.filter(item => item.location === location) ?? [];
+  const [error, setError] = useState("");
+  if (!snapshot?.threadId || !items.length) return null;
+  const run = (command: string) => {
+    setError("");
+    void window.pi.runExtensionAction({ threadId: snapshot.threadId!, revision: snapshot.revision, command, location })
+      .catch(() => setError("Could not execute extension command."));
+  };
+  return <section aria-label={location === "sidebar" ? "Sidebar extensions" : "Composer extensions"}
+    className={location === "sidebar" ? "mt-2 flex flex-col gap-0.5 border-t pt-2" : "min-w-0"}>
+    {location === "sidebar" ? <>
+      <div className="text-muted-foreground px-2.5 text-xs font-medium">Extensions</div>
+      {items.map(item => <Button key={item.command} variant="ghost" size="sm" className="justify-start"
+        disabled={!item.enabled} title={item.label} onClick={() => run(item.command)}>
+        <span className="truncate">{item.label}</span>
+      </Button>)}
+    </> : <select aria-label="Extension actions" className="max-w-32 rounded-md border bg-background px-1 py-1 text-xs"
+      value="" disabled={items.every(item => !item.enabled)} onChange={event => run(event.target.value)}>
+      <option value="" disabled>Extensions</option>
+      {items.map(item => <option key={item.command} value={item.command} disabled={!item.enabled}>{item.label}</option>)}
+    </select>}
+    {error && <p role="alert" className="text-destructive text-xs">{error}</p>}
+  </section>;
 }
 
 function ModelPicker() {
