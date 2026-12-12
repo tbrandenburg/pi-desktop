@@ -102,6 +102,8 @@ jobs:
           xvfb-run -a --server-args="-screen 0 1440x1000x24" bash scripts/smoke-packaged-ui.sh
       - name: Playwright packaged acceptance (deterministic provider)
         run: xvfb-run -a --server-args="-screen 0 1440x1000x24" npm run test:e2e
+      - name: Native app packaged E2E (disposable extension)
+        run: xvfb-run -a --server-args="-screen 0 1440x1000x24" npm run test:e2e:native-apps
       - name: Build and verify a customized distribution
         run: |
           # Disposable CI checkout: stage branding exactly as a distribution would.
@@ -151,7 +153,7 @@ jobs:
           node --input-type=module <<'JS'
           import fs from 'node:fs';
           import crypto from 'node:crypto';
-          for (const [prefix, path] of [['SMOKE_PNG', 'smoke-artifacts/startup.png'], ['SMOKE_RESUME_PNG', 'smoke-artifacts/resumed.png'], ['README_PNG', 'e2e-artifacts/00a-extension-first-reply.png']]) {
+          for (const [prefix, path] of [['SMOKE_PNG', 'smoke-artifacts/startup.png'], ['SMOKE_RESUME_PNG', 'smoke-artifacts/resumed.png'], ['README_PNG', 'e2e-artifacts/00a-extension-first-reply.png'], ['NATIVE_APP_PNG', 'e2e-artifacts/native-app/03-interaction.png']]) {
             if (!fs.existsSync(path)) continue;
             const png = fs.readFileSync(path);
             const encoded = png.toString('base64');
