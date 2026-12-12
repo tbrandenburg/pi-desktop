@@ -133,6 +133,9 @@ try {
 } catch(error) {
   if(page) await shot("failure").catch(()=>{});
   console.error(error);
+  console.error("Provider request count:", fixture?.requests.length ?? 0, "Fixture failures:", fixture?.failures ?? []);
+  console.error("Renderer errors:", errors);
+  if (page) console.error("Disposable UI state:", await page.locator("body").innerText().catch(() => "unavailable"));
   process.exitCode=1;
 } finally {
   try { await app?.close(); } finally { await fixture?.close(); await rm(root,{recursive:true,force:true}); }
