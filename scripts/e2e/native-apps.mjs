@@ -44,7 +44,8 @@ const prompt = async (text, answer) => {
   await page.locator(".aui-composer-cancel").waitFor({state:"hidden",timeout});
 };
 const reopen = async () => {
-  const user=page.locator('[data-slot="aui_user-message-root"]').filter({hasText:"E2E_NATIVE_APP"});
+  // Match the original turn, not the later "after restore" turn.
+  const user=page.locator('[data-slot="aui_user-message-root"]').filter({hasText:/^E2E_NATIVE_APP$/});
   if(await user.isVisible())return;
   const triggers=page.locator('[data-slot="aui_thread-list-item-trigger"]');
   for(let i=0;i<await triggers.count();i++){
