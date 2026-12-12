@@ -1,3 +1,4 @@
+import "./library-probe-zod.mjs";
 import { AppBridge, PostMessageTransport } from "@modelcontextprotocol/ext-apps/app-bridge";
 
 // The official bridge does not replace the independently served guest document.
@@ -10,8 +11,9 @@ export function mount(container, options) {
   container.append(iframe);
   const bridge = new AppBridge(null, { name: "pi-desktop comparison", version: "1" },
     { serverTools: {} }, { hostContext: { theme: "dark", platform: "desktop", displayMode: "inline", availableDisplayModes: ["inline"] } });
+  bridge.onerror = error => options.report("AppBridge: " + String(error.message ?? error));
   let initialized = false;
-  bridge.oninitialized = () => { initialized = true; };
+  bridge.oninitialized = () => { initialized = true; options.report("AppBridge initialized"); };
   bridge.oncalltool = ({ name, arguments: args }) => {
     if (!initialized) throw Error("Tool not available");
     return options.callTool(name, args ?? {});
