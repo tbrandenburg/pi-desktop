@@ -16,7 +16,7 @@ app.addEventListener("hostcontextchanged", appearance);
   await app.connect();
   appearance(app.getHostContext());
   if (!app.getHostCapabilities()?.serverTools) throw Error("missing capability");
-  app.sendSizeChanged({ width: document.body.scrollWidth, height: 370 });
+  app.sendSizeChanged({ width: document.body.scrollWidth, height: document.body.hasAttribute("data-gallery") ? 620 : 370 });
   status.textContent = "Ready";
   refresh.disabled = false;
   denied.disabled = false;

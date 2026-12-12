@@ -62,6 +62,7 @@ try {
   const shipped=listPackage(resolve(packaged,"resources/app.asar"));
   assert(!shipped.some(path=>/native-app-fixture|scripts[\\/]e2e/.test(path)), "Test apps must not be bundled");
   assert(shipped.some(isAppChunk), "Native app renderer must be a separate lazy chunk");
+  assert.equal(await readFile(resolve(packaged,"resources/design/controls.css"),"utf8"),await readFile(resolve("src/shared/control-baseline.css"),"utf8"),"Packaged reusable control baseline must match source");
   await writeFile(join(dirs["user-data"],"preferences.json"),JSON.stringify({dismissSecurityNotice:true,theme:"dark"}));
   await mkdir(join(dirs.agent,"extensions"));
   const source = fileURLToPath(new URL("./native-app-fixture.ts",import.meta.url));
@@ -306,9 +307,87 @@ try {
   }
   assert.equal(await appFrame("activity").getAttribute("src"),recovered.activity);
   assert.equal(await page.locator('[data-app-location="header"],[data-app-location="footer"],[data-app-location="composer"],[data-app-location="sidebar"]').count(),0);
-  await view("activity").locator("#refresh").click();
-  await view("activity").locator("#status").filter({hasText:/^Native handler executed$/}).waitFor({timeout});
+  // Removing five siblings reflows both the host and the iframe. Exercise
+  // keyboard activation on the surviving control rather than a pointer hit
+  // at a moving coordinate (mouse interaction is covered earlier).
+  const surviving = view("activity");
+  // The native handler retains 72 from the first successful refresh. The
+  // remounted guest starts with a placeholder (42), not the backend count.
+  await surviving.locator("#range").selectOption("7");
+  await surviving.locator("#refresh").press("Enter");
+  await surviving.locator("#status").filter({hasText:/^Native handler executed$/}).waitFor({timeout});
+  assert.equal(Number(await surviving.locator("#count").innerText()),73,"Surviving handler must retain state and increment exactly once");
   await shot("09-surfaces-removed");
+  // The host and the opt-in guest share the same baseline. An existing app
+  // that has not opted in keeps its own styling and browser scrollbars.
+  const controlStyle = locator => locator.evaluate(el=>{
+    const css=getComputedStyle(el);
+    return {height:el.getBoundingClientRect().height,radius:css.borderTopLeftRadius,border:css.borderTopColor,outline:css.outlineStyle,outlineWidth:css.outlineWidth,opacity:css.opacity,scrollbarWidth:css.scrollbarWidth,scrollbarColor:css.scrollbarColor,accent:css.accentColor};
+  });
+  assert.equal((await controlStyle(page.locator("html"))).scrollbarWidth,"thin");
+  assert.equal((await controlStyle(view("activity").locator("html"))).scrollbarWidth,"auto","Existing guest CSS must remain untouched");
+  await actions.selectOption("show-controls-fixture",{timeout});
+  await view("activity").locator("body[data-gallery]").waitFor({state:"attached",timeout});
+  await readyApp("activity");
+  await released(recovered.activity);
+  const galleryLease=await appFrame("activity").getAttribute("src");
+  assert.notEqual(galleryLease,recovered.activity);
+  const gallery=view("activity");
+  const frame=page.frames().find(item=>item.url()===galleryLease);
+  assert(frame);
+  const galleryTheme = async (mode,bg) => {
+    await frame.waitForFunction(([mode,bg])=>document.documentElement.dataset.theme===mode&&getComputedStyle(document.documentElement).getPropertyValue("--color-background-primary").trim()===bg,[mode,bg],{timeout});
+    const nativeScroll=await controlStyle(page.locator("html"));
+    const guestScroll=await controlStyle(gallery.locator("html"));
+    assert.equal(nativeScroll.scrollbarWidth,"thin");
+    assert.equal(guestScroll.scrollbarWidth,"thin");
+    assert.equal(guestScroll.scrollbarColor,nativeScroll.scrollbarColor);
+    assert.equal((await controlStyle(gallery.locator("#scroll-preview"))).scrollbarWidth,"thin");
+    const nativeSelect=await controlStyle(actions);
+    const guestSelect=await controlStyle(gallery.locator("#range"));
+    const guestInput=await controlStyle(gallery.locator("#project-name"));
+    const guestButton=await controlStyle(gallery.locator("#refresh"));
+    assert.equal(guestSelect.radius,nativeSelect.radius);
+    assert.equal(guestInput.radius,guestSelect.radius);
+    assert.equal(guestButton.radius,guestSelect.radius);
+    for (const [name,style] of Object.entries({nativeSelect,guestInput,guestButton})) assert(Math.abs(style.height-guestSelect.height)<=1, `${name} height ${style.height}px should align with guest select ${guestSelect.height}px`);
+    assert.notEqual((await controlStyle(gallery.locator("#invalid"))).border,guestInput.border);
+    assert.equal((await controlStyle(gallery.locator("#disabled"))).opacity,"0.55");
+    assert(await gallery.locator("#disabled").isDisabled());
+  };
+  await actions.selectOption("apply-theme-fixture",{timeout});
+  await galleryTheme("dark","#202830");
+  await shot("13-controls-dark");
+  await gallery.locator("#project-name").fill("Release planning");
+  await gallery.locator("#description").fill("Review the upcoming release.");
+  await gallery.locator("#range").selectOption("30");
+  await gallery.locator("#auto-refresh").uncheck();
+  await gallery.locator("#comfortable").check();
+  await gallery.locator("#scroll-preview").evaluate(el=>el.scrollTop=el.scrollHeight);
+  assert(await gallery.locator("#scroll-preview").evaluate(el=>el.scrollTop>0),"Gallery overflow must be scrollable");
+  await gallery.locator("#project-name").press("Tab");
+  assert(await gallery.locator("#range").evaluate(el=>el.matches(":focus-visible")),"Keyboard focus must remain visible");
+  const focused=await controlStyle(gallery.locator("#range"));
+  assert.equal(focused.outline,"solid");
+  assert.equal(focused.outlineWidth,"2px");
+  await gallery.locator("#refresh").click();
+  await gallery.locator("#count").filter({hasText:/^72$/}).waitFor({timeout});
+  await app.evaluate(({nativeTheme})=>{nativeTheme.themeSource="light"});
+  await galleryTheme("light","#faf6ee");
+  assert.equal(await appFrame("activity").getAttribute("src"),galleryLease);
+  assert.equal(await gallery.locator("#project-name").inputValue(),"Release planning");
+  assert.equal(await gallery.locator("#description").inputValue(),"Review the upcoming release.");
+  assert.equal(await gallery.locator("#range").inputValue(),"30");
+  assert.equal(await gallery.locator("#auto-refresh").isChecked(),false);
+  assert.equal(await gallery.locator("#comfortable").isChecked(),true);
+  assert.equal(await gallery.locator("#count").innerText(),"72");
+  await gallery.locator("#project-name").press("Tab");
+  await shot("14-controls-light");
+  await app.evaluate(({nativeTheme})=>{nativeTheme.themeSource="dark"});
+  await actions.selectOption("remove-theme-fixture",{timeout});
+  await galleryTheme("dark",darkDefaults.bg);
+  assert.equal(await appFrame("activity").getAttribute("src"),galleryLease);
+  assert.equal(fixture.requests.length,beforeCommands+1,"Gallery and styling must not invoke the model");
   const beforeDelete=await iframe().getAttribute("src");
   await page.evaluate(id=>window.pi.client.deleteThread(id),thread.id);
   await released(beforeDelete);
@@ -320,7 +399,12 @@ try {
   console.error(error);
   console.error("Provider request count:", fixture?.requests.length ?? 0, "Fixture failures:", fixture?.failures ?? []);
   console.error("Renderer errors:", errors);
-  if (page) console.error("Disposable UI state:", await page.locator("body").innerText().catch(() => "unavailable"));
+  if (page) {
+    console.error("Disposable UI state:", await page.locator("body").innerText().catch(() => "unavailable"));
+    for (const frame of page.frames().filter(frame=>frame.url().startsWith("pi-desktop-app:"))) {
+      console.error("Guest UI state:", await frame.locator("body").innerText({timeout:2000}).catch(()=>"unavailable"));
+    }
+  }
   process.exitCode=1;
 } finally {
   try { await app?.close(); } finally { await fixture?.close(); await rm(root,{recursive:true,force:true}); }

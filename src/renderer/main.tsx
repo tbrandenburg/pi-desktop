@@ -152,7 +152,7 @@ function ExtensionActions({ location }: { location: ActionLocation }) {
         disabled={!item.enabled} title={item.label} onClick={() => run(item.command)}>
         <span className="truncate">{item.label}</span>
       </Button>)}
-    </> : <select aria-label={location === "composer" ? "Extension actions" : name + " extension actions"} className="max-w-32 rounded-md border bg-background px-1 py-1 text-xs"
+    </> : <select aria-label={location === "composer" ? "Extension actions" : name + " extension actions"} className="pi-desktop-select"
       value="" disabled={items.every(item => !item.enabled)} onChange={event => run(event.target.value)}>
       <option value="" disabled>Extensions</option>
       {items.map(item => <option key={item.command} value={item.command} disabled={!item.enabled}>{item.label}</option>)}
@@ -167,7 +167,7 @@ function PromptTemplates() {
   const canInsert = useAuiState(s => s.composer.type === "thread" && s.composer.isEditing
     && s.composer.submission === undefined && !s.thread.isRunning);
   if (!snapshot?.prompts.length) return null;
-  return <select aria-label="Prompt templates" className="max-w-32 rounded-md border bg-background px-1 py-1 text-xs"
+  return <select aria-label="Prompt templates" className="pi-desktop-select"
     value="" disabled={!canInsert} onChange={event => {
       const prompt = snapshot.prompts.find(item => item.id === event.target.value);
       const composer = aui.composer.getState();
