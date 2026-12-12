@@ -254,3 +254,47 @@ Limits: eight apps per session, 256 Ki characters HTML per app, up to four named
 For interactive views, bundle the SDK's `App` into a self-contained HTML document at build time (no runtime CDN). The host uses the SDK's protocol implementation, a small opaque-origin frame transport that validates messages without logging payloads, and Zod's jitless mode to preserve the strict renderer CSP. See [comparison PR #361](https://github.com/tbrandenburg/pi-desktop/pull/361) for the actual packaged experiment; generative-frame was blocked by the inherited `srcdoc` CSP.
 
 The native app renderer and SDK are lazy-loaded only when an app is shown. A guest cannot navigate to a new document (including reloading itself); a document-navigation attempt revokes its lease before outstanding results can return. Collapse and reopen the right sidebar, re-emit the app, or switch away and back to obtain a fresh lease. Same-document anchor navigation does not revoke the lease. Rapid remounts use the newest eligible open request for that app version; late release of an older lease cannot revoke a newer one. Replacing, removing, moving or revoking one app does not invalidate its siblings. This does not cancel native code already executing.
+
+## Design system contributions
+
+Optional trusted native extensions can supply a palette for the selected live session. No theme extension is shipped. The user's Electron appearance setting still chooses light or dark; a contribution cannot switch it.
+
+```ts
+pi.events.emit("pi-desktop:theme", {
+  id: "brand",
+  light: {
+    "--color-background-primary": "#faf6ee",
+    "--color-background-secondary": "#eee5d7",
+    "--color-text-primary": "#45372b",
+    "--color-background-inverse": "#8a6040",
+    "--color-text-inverse": "#ffffff",
+    "--border-radius-lg": "16px",
+  },
+  dark: {
+    "--color-background-primary": "#202830",
+    "--color-text-primary": "#edf4f7",
+  },
+});
+// Restore the effective distribution/default stylesheet:
+pi.events.emit("pi-desktop:theme", { id: "brand", remove: true });
+```
+
+One theme per live session; publish the same ID to replace it, or remove that ID before contributing another. Both maps are required and may be partial/empty. Omitted values revert to the effective stylesheet, including after a same-ID update. The theme is neither persisted nor available on a clean, uninitialized thread. Switching threads or deleting/shutting down the session restores the relevant cascade. A live session's theme survives a renderer reload. There is no model-callable theme tool.
+
+Supported keys are a deliberate subset of the standard MCP Apps style vocabulary, mapped to existing native CSS variables (see `src/shared/desktop-theme.ts`): primary/secondary/tertiary/inverse background; primary/secondary/inverse/danger text; primary border and ring; sans/mono font families; large radius. Inverse background/text map to the native primary action pair. Primary text also sets native card/popover/secondary/accent foregrounds; secondary/tertiary background sets the corresponding related surfaces. The medium radius exported to guests is derived from the native large radius. Colors accept only 3- or 6-digit hex; font stacks are bounded plain family names, no URLs or font loading; radius is an integer 0–32px. Unknown keys, CSS rules, layout changes, appearance overrides and invalid values are rejected as a whole. Extensions should choose accessible contrast; validation is not a contrast certification. Full distribution CSS remains a trusted build-time feature.
+
+All graphical surfaces receive the effective computed values through official MCP Apps `hostContext.styles.variables`, with `theme` and standard `ui/notifications/host-context-changed` updates via AppBridge. No frame reload or new IPC method is required. Apps can opt into them with the SDK's own helpers:
+
+```ts
+import { App, applyDocumentTheme, applyHostStyleVariables } from "@modelcontextprotocol/ext-apps";
+const app = new App({ name: "Overview", version: "1" }, {});
+const apply = (ctx: ReturnType<typeof app.getHostContext>) => {
+  if (ctx?.theme) applyDocumentTheme(ctx.theme);
+  if (ctx?.styles?.variables) applyHostStyleVariables(ctx.styles.variables);
+};
+app.addEventListener("hostcontextchanged", apply);
+await app.connect();
+apply(app.getHostContext());
+```
+
+Use the variables in guest CSS (with local fallbacks), e.g. `background: var(--color-background-primary, white)`. The host supplies tokens, not arbitrary guest CSS or a component framework. A guest may ignore them. No network fonts, new CSP privileges, forced styling, extra placement API, custom spacing vocabulary or application-specific palette is introduced.
