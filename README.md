@@ -18,6 +18,7 @@
 
 [Getting Started](#getting-started) •
 [Features](#features) •
+[UI extendability](#ui-extendability) •
 [Configuration](#configuration) •
 [Philosophy](#philosophy) •
 [Architecture](#architecture) •
@@ -88,6 +89,30 @@ as Windows, Linux and macOS binaries — without forking or patching pi-desktop.
   workspace-scoped session access. Pi project trust controls project
   resource loading.
 - **No dev tools required** 📦 — Prebuilt Linux, Windows and macOS downloads.
+
+## UI extendability
+
+Normal Pi extensions can contribute commands in five locations, native
+keyboard shortcuts, live status, interactive text widgets in two locations,
+prompt templates and notifications. No upstream UI patches are needed.
+
+<div align="center">
+
+<img src="assets/ui-extendability.svg" width="850" alt="UI coverage diagram: green marks implemented desktop extension surfaces, yellow marks future MCP Apps inside chat and optional welcome shortcuts, and red marks upstream-owned thread and message UI." />
+
+<sub>Illustrative overview of the development branch, not an application screenshot.</sub>
+
+</div>
+
+Green denotes supported desktop extension surfaces; red denotes UI deliberately
+left under assistant-ui ownership. Yellow denotes exploratory ideas, including
+future [MCP Apps](https://modelcontextprotocol.io/extensions/apps/overview)
+for interactive content in chat. MCP Apps are not implemented; the goal is to
+retain the existing Pi runtime and provider configuration, subject to secure
+host integration.
+
+See [desktop extension contributions](docs/extensions.md) for the current API
+and examples.
 
 ## Getting started
 
@@ -171,7 +196,7 @@ The official packaged app keeps desktop application data in `.pi-desktop` under 
 | `<workspace>/.pi/` | Project-local resources, subject to project trust |
 
 Use `PI_CODING_AGENT_DIR` to select an alternative Pi profile. Install
-extensions using the normal Pi CLI, then restart pi-desktop. Native extensions can optionally [contribute menu actions](docs/extensions.md). Providers
+extensions using the normal Pi CLI, then restart pi-desktop. Native extensions can optionally [contribute desktop UI](docs/extensions.md). Providers
 registered by extensions are discoverable when the model picker initializes
 a new session. This can create an empty conversation in the sidebar.
 
