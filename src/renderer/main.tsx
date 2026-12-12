@@ -1,4 +1,4 @@
-import { createContext, lazy, Suspense, useCallback, useContext, useEffect, useState, type ReactNode } from "react";
+import { createContext, lazy, Suspense, useCallback, useContext, useEffect, useLayoutEffect, useState, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { AssistantRuntimeProvider, useAui, useAuiState } from "@assistant-ui/react";
 import {
@@ -16,6 +16,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { ApiKeyDialog } from "./api-key-dialog";
 import type { NativeAppBridge } from "../shared/native-apps.js";
 import { missingApiKey } from "./auth-error";
+import { applyDesktopTheme } from "./desktop-theme";
 import type { ActionLocation, WidgetLocation, DesktopActions, DesktopActionBridge } from "../shared/desktop-actions.js";
 import type { ApiKeyMenuBridge } from "../shared/api-keys.js";
 import "./styles.css";
@@ -111,7 +112,16 @@ function DesktopActionsProvider({ children }: { children: ReactNode }) {
       void window.pi.setMenuThread(null).catch(console.error);
     };
   }, [threadId]);
-  return <ActionsUi.Provider value={snapshot?.threadId === threadId ? snapshot : null}>{children}</ActionsUi.Provider>;
+  const current = snapshot?.threadId === threadId ? snapshot : null;
+  const theme = current?.theme;
+  useLayoutEffect(() => {
+    const appearance = window.matchMedia("(prefers-color-scheme: dark)");
+    const apply = () => applyDesktopTheme(theme, appearance.matches);
+    apply();
+    appearance.addEventListener("change", apply);
+    return () => appearance.removeEventListener("change", apply);
+  }, [theme]);
+  return <ActionsUi.Provider value={current}>{children}</ActionsUi.Provider>;
 }
 
 function useExtensionAction(location: ActionLocation) {
@@ -319,8 +329,6 @@ function Request({ request, respond }: { request: PiHostUiRequest; respond: (res
 
 // Electron's nativeTheme propagates the effective appearance through Chromium.
 const appearance = window.matchMedia("(prefers-color-scheme: dark)");
-const applyAppearance = () => document.documentElement.classList.toggle("dark", appearance.matches);
-applyAppearance();
-appearance.addEventListener("change", applyAppearance);
+applyDesktopTheme(undefined, appearance.matches);
 
 createRoot(document.getElementById("root")!).render(<App />);
