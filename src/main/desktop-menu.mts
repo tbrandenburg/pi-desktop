@@ -19,6 +19,8 @@ const contribution = z.object({
 }).strict().refine(value => !(value.location && value.locations)
   && (value.label !== null || (!value.location && !value.locations && value.replace === undefined && value.accelerator === undefined))
   && (value.accelerator === undefined || (value.locations ?? [value.location ?? "menu"]).includes("menu")));
+const livePrefix = "live-ui:";
+const isLive = (id: string) => id.startsWith(livePrefix);
 const displayId = z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9_.:-]{0,127}$/);
 const plain = (max: number) => z.string().trim().min(1).max(max).regex(/^[^\x00-\x1f\x7f]+$/);
 const status = z.object({ id: displayId, text: plain(160).nullable() }).strict();
@@ -88,12 +90,14 @@ export function createDesktopMenu(changed: () => void, notify: (notice: DesktopN
       const result = status.safeParse(data);
       if (!result.success) return;
       const { id: key, text } = result.data;
+      if (isLive(key)) return;
       if (update(session.statuses, key, text === null ? null : { id: key, text }) && id) refresh(id);
     });
     pi.events.on("pi-desktop:widget", data => {
       const result = widget.safeParse(data);
       if (!result.success) return;
       const { id: key, title, lines, location, actions, collapsible } = result.data;
+      if (isLive(key)) return;
       if (update(session.widgets, key, lines === null ? null : { id: key, title: title ?? key, lines, location,
         ...(actions === undefined ? {} : { actions }), ...(collapsible === undefined ? {} : { collapsible }) }) && id) refresh(id);
     });
@@ -101,6 +105,7 @@ export function createDesktopMenu(changed: () => void, notify: (notice: DesktopN
       const result = prompt.safeParse(data);
       if (!result.success) return;
       const value = result.data;
+      if (isLive(value.id)) return;
       if (update(session.prompts, value.id, value.text === null ? null : value) && id) refresh(id);
     });
     pi.events.on("pi-desktop:notify", data => {
@@ -182,5 +187,56 @@ export function createDesktopMenu(changed: () => void, notify: (notice: DesktopN
       && sessions.get(threadId) === session && contributed() && session.exists(command) && session.idle();
     if (available()) await run(threadId, command, available);
   };
-  return { factory, select, remove, menu, actions, runAction };
+  const runLiveUi = (threadId: string, input: unknown): string => {
+    const session = sessions.get(threadId);
+    if (!session) throw new Error("No live desktop session.");
+    const { operation, ...fields } = z.object({
+      operation: z.enum(["list", "widget", "status", "prompt", "reset"]),
+    }).passthrough().parse(input);
+    if (operation === "list" || operation === "reset") {
+      if (Object.keys(fields).length) throw new Error("Only operation is allowed.");
+      const owned = <T extends { id: string }>(items: Map<string, T>) =>
+        [...items.values()].filter(item => isLive(item.id)).map(item => ({ ...item, id: item.id.slice(livePrefix.length) }));
+      if (operation === "list") return JSON.stringify({
+        widgets: owned(session.widgets), statuses: owned(session.statuses), prompts: owned(session.prompts),
+      });
+      for (const items of [session.widgets, session.statuses, session.prompts]) {
+        for (const key of items.keys()) if (isLive(key)) items.delete(key);
+      }
+      refresh(threadId);
+      return "Live UI reset.";
+    }
+    const rawId = displayId.parse(fields.id);
+    const key = displayId.parse(livePrefix + rawId);
+    const data = { ...fields, id: key };
+    let accepted: boolean;
+    let removing: boolean;
+    switch (operation) {
+      case "widget": {
+        const { title, lines, location, collapsible } = widget.omit({ actions: true }).parse(data);
+        removing = lines === null;
+        accepted = update(session.widgets, key, lines === null ? null : {
+          id: key, title: title ?? rawId, lines, location,
+          ...(collapsible === undefined ? {} : { collapsible }),
+        });
+        break;
+      }
+      case "status": {
+        const { text } = status.parse(data);
+        removing = text === null;
+        accepted = update(session.statuses, key, text === null ? null : { id: key, text });
+        break;
+      }
+      case "prompt": {
+        const value = prompt.parse(data);
+        removing = value.text === null;
+        accepted = update(session.prompts, key, value.text === null ? null : value);
+        break;
+      }
+    }
+    if (!accepted && !removing) throw new Error("Desktop contribution limit reached (16 per kind, shared with extensions).");
+    if (accepted) refresh(threadId);
+    return removing ? "Live UI contribution removed." : "Live UI contribution updated.";
+  };
+  return { factory, select, remove, menu, actions, runAction, runLiveUi };
 }

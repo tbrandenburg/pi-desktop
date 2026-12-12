@@ -6,7 +6,7 @@
 - Use the published `@assistant-ui/react-pi` browser runtime and `@assistant-ui/react-pi/node` client. Pi SDK owns model selection, credentials, sessions, tools and the agent loop. Assistant-ui owns message projection, rendering, composer, and thread list.
 - Use the stock registry components in `src/renderer/upstream`. They are pinned byte-for-byte to the commit in `docs/assistant-ui-source.json`; never casually fork or reformat them. Copy updates from the matching upstream release, keep source/license attribution, and document any necessary patch. Host glue belongs outside that directory.
 - Keep Electron host responsibilities small: native workspace selection, validated IPC, package lifecycle, and unsupported free-standing extension UI. No HTTP/WebSocket server, fake browser bridge, new credential store, custom chat store, or parallel runtime.
-- Keep provider-specific and tool-specific extensions outside this repository's desktop branch. The official build ships no extensions. Customized distributions may supply optional native defaults via packaged resources (`docs/distributions.md`); do not add a custom extension loader or installer.
+- Keep provider-specific and tool-specific extensions outside this repository's desktop branch. The official build ships no third-party or user extensions. Small desktop-native integration extensions (such as Live UI) may use the existing Pi SDK and host contribution registry; do not bundle unrelated tools. Customized distributions may supply optional native defaults via packaged resources (`docs/distributions.md`); do not add a custom extension loader or installer.
 
 ## Security
 

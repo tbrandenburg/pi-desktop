@@ -426,6 +426,37 @@ try {
     // Default codemode exposure must work in the real reopened desktop session.
     await send("E2E_MCP_CODEMODE");
     await answer("MCP echo verified.");
+    // Real model tool call: the widget must appear while the agent is still running.
+    await send("E2E_LIVE_UI_CREATE");
+    const agentRight = page.getByLabel("Right sidebar widgets", { exact: true });
+    await agentRight.getByText("Live build result", { exact: true }).waitFor({ timeout });
+    await stop().waitFor({ state: "visible", timeout });
+    await page.getByLabel("Sidebar widgets", { exact: true }).getByText("Build: pending", { exact: true }).waitFor({ timeout });
+    await screenshot("07f-live-ui-running");
+    fixture.releaseLiveUi();
+    await answer("Live UI create verified.");
+    await send("E2E_LIVE_UI_MOVE");
+    await page.getByLabel("Header widgets", { exact: true }).getByText("Moved live result", { exact: true }).waitFor({ timeout });
+    await agentRight.waitFor({ state: "hidden", timeout });
+    await answer("Live UI move verified.");
+    await send("E2E_LIVE_UI_STATUS");
+    await page.getByLabel("Extension status", { exact: true }).getByText("Agent status ready", { exact: true }).waitFor({ timeout });
+    await answer("Live UI status verified.");
+    await send("E2E_LIVE_UI_PROMPT");
+    const livePrompts = page.getByLabel("Prompt templates", { exact: true });
+    await livePrompts.locator('option[value="live-ui:review"]').waitFor({ state: "attached", timeout });
+    await answer("Live UI prompt verified.");
+    await livePrompts.selectOption("live-ui:review", { timeout });
+    await page.waitForFunction(() => document.querySelector('[aria-label="Message input"]').value === "Review this project.");
+    await composer().fill("");
+    await screenshot("07g-live-ui");
+    await send("E2E_LIVE_UI_RESET");
+    await page.getByLabel("Header widgets", { exact: true }).waitFor({ state: "hidden", timeout });
+    await livePrompts.waitFor({ state: "hidden", timeout });
+    await page.getByText("Agent status ready", { exact: true }).waitFor({ state: "hidden", timeout });
+    await answer("Live UI reset verified.");
+    await page.getByLabel("Sidebar widgets", { exact: true }).getByText("Build: pending", { exact: true }).waitFor({ timeout });
+    await page.getByLabel("Extension status", { exact: true }).getByText("main · ready", { exact: true }).waitFor({ timeout });
     const beforeMenu = fixture.requests.length;
     await app.evaluate(({ Menu, BrowserWindow }) => {
       const menu = Menu.getApplicationMenu().items.find(i => i.label === "Extensions");
