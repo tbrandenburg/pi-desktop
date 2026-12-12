@@ -254,8 +254,11 @@ export function createDesktopMenu(changed: () => void, notify: (notice: DesktopN
   };
   return { factory, select, remove, menu, actions, runAction, runLiveUi,
     appFrames: apps.frames,
-    openApp: (threadId: string, version: number, generation: number) =>
-      apps.open(threadId, selected === threadId ? sessions.get(threadId)?.app : undefined, version, generation),
+    beginOpenApp: (threadId: string, version: number) =>
+      apps.beginOpen(selected === threadId ? sessions.get(threadId)?.app : undefined, version),
+    openApp: (threadId: string, version: number, ticket: number | undefined) =>
+      apps.open(threadId, selected === threadId ? sessions.get(threadId)?.app : undefined, version, ticket),
+    revokeAppDocument: apps.revokeDocument,
     releaseApp: apps.release,
     callApp: (threadId: string, url: string, name: string, args: string) => {
       const session = sessions.get(threadId);
