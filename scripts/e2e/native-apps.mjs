@@ -17,6 +17,9 @@ const env = Object.fromEntries(["PATH","DISPLAY","XAUTHORITY","LANG","LC_ALL","L
 Object.assign(env,{ HOME:dirs.home, USERPROFILE:dirs.home, XDG_CONFIG_HOME:dirs.config, XDG_CACHE_HOME:dirs.cache, XDG_DATA_HOME:dirs.data, PI_CODING_AGENT_DIR:dirs.agent, PI_OFFLINE:"1", PI_E2E_GATEWAY_KEY:"fixture-key" });
 let fixture, app, page;
 const errors = [];
+const appChunkRequests = [];
+const isAppChunk = url => /(?:^|[\\/])native-app-[^/]+\.js(?:$|\?)/.test(url);
+const appChunkLoaded = async () => appChunkRequests.length > 0 || await page.evaluate(() => performance.getEntriesByType("resource").some(entry => /\/native-app-[^/]+\.js(?:$|\?)/.test(entry.name)));
 const timeout = 30000;
 const shot = name => page.screenshot({path:join(out,name+".png"),animations:"disabled"});
 const iframe = () => page.locator('[data-slot="native-app-frame"]');
@@ -55,6 +58,7 @@ try {
   // Prove the fixture isn't shipped, before installing it into the disposable profile.
   const shipped=listPackage(resolve("release/linux-unpacked/resources/app.asar"));
   assert(!shipped.some(path=>/native-app-fixture|scripts[\\/]e2e/.test(path)), "Test apps must not be bundled");
+  assert(shipped.some(isAppChunk), "Native app renderer must be a separate lazy chunk");
   await writeFile(join(dirs["user-data"],"preferences.json"),JSON.stringify({dismissSecurityNotice:true,theme:"dark"}));
   await mkdir(join(dirs.agent,"extensions"));
   const source = fileURLToPath(new URL("./native-app-fixture.ts",import.meta.url));
@@ -85,11 +89,14 @@ try {
   app=await electron.launch({executablePath:resolve("release/linux-unpacked/pi-desktop"),args:[dirs.workspace,"--user-data-dir="+dirs["user-data"],"--disable-gpu"],colorScheme:null,chromiumSandbox:false,env,timeout:45000});
   page=await app.firstWindow({timeout:45000});
   page.on("pageerror",error=>errors.push(error.message));
+  page.on("request",request=>{if(isAppChunk(request.url())) appChunkRequests.push(request.url());});
   await page.getByRole("textbox",{name:"Message input"}).waitFor({timeout});
   assert.equal(await iframe().count(),0);
+  assert.equal(await appChunkLoaded(),false,"No native app module should load on the clean desktop");
   await shot("01-before");
   await prompt("E2E_NATIVE_APP","Native app verified.");
   await ready();
+  assert.equal(await appChunkLoaded(),true,"Native app module should load on demand");
   const initialUrl=await iframe().getAttribute("src");
   assert.equal(await iframe().getAttribute("sandbox"),"allow-scripts");
   assert.equal(await guest().locator("#probe").innerText(),"pi=undefined;require=undefined;process=undefined;origin=null;parent=blocked");
@@ -110,10 +117,19 @@ try {
   // The host rejects foreign IDs and cannot load a file URL as a guest lease.
   await assert.rejects(page.evaluate(()=>window.pi.openNativeApp("not-a-thread",1)),/Thread not in selected workspace/);
   await assert.rejects(page.evaluate(id=>window.pi.callNativeAppTool(id,"file:///etc/passwd","refresh",'{"days":7}'),thread.id));
-  // Try a navigation to another origin: parent frame-src must block it.
-  await page.evaluate(()=>{window.__nativeViolations=[];document.addEventListener("securitypolicyviolation",e=>window.__nativeViolations.push(e.violatedDirective))});
+  // Independently verify the parent frame-src boundary, even when Electron
+  // denies guest navigation before Chromium needs to report a CSP violation.
+  await page.evaluate(()=>{
+    window.__nativeViolations=[];
+    document.addEventListener("securitypolicyviolation",e=>window.__nativeViolations.push(e.violatedDirective));
+    const probe=document.createElement("iframe");probe.hidden=true;probe.id="native-csp-probe";
+    probe.src="https://example.invalid/";document.body.append(probe);
+  });
+  await page.waitForFunction(()=>window.__nativeViolations.includes("frame-src"),undefined,{timeout});
+  await page.locator("#native-csp-probe").evaluate(el=>el.remove());
+  await page.evaluate(()=>{window.__nativeViolations=[]});
   await guest().locator("body").evaluate(()=>{location.href="https://example.invalid/"});
-  await page.waitForFunction(()=>window.__nativeViolations.length>0,undefined,{timeout});
+  await Promise.race([page.waitForFunction(()=>window.__nativeViolations.includes("frame-src"),undefined,{timeout}),released(initialUrl)]);
   assert(page.frames().every(frame=>!frame.url().includes("example.invalid")));
   await page.getByRole("button",{name:"Hide right sidebar"}).click();
   await iframe().waitFor({state:"detached",timeout});
@@ -123,9 +139,30 @@ try {
   await ready();
   const reopened=await iframe().getAttribute("src");
   assert.notEqual(reopened,initialUrl);
+  // Hold a real local handler open, then navigate the actual sandboxed guest.
+  // The promise is observed at the trusted IPC boundary, before any SDK response.
+  await page.evaluate(([id,url])=>{
+    window.__heldResult=window.pi.callNativeAppTool(id,url,"hold","{}").then(result=>({result}),error=>({error:String(error)}));
+  },[thread.id,reopened]);
+  await page.getByText("Native app handler waiting",{exact:true}).waitFor({timeout});
+  await guest().locator("body").evaluate(()=>{location.reload()}).catch(error=>{
+    if(!/Execution context was destroyed|Target page, context or browser has been closed/.test(String(error))) throw error;
+  });
+  await released(reopened);
+  await page.getByLabel("Extension actions",{exact:true}).selectOption("finish-app-fixture",{timeout});
+  const late=await page.evaluate(()=>window.__heldResult);
+  assert.match(late.error,/Request failed/);
+  assert(!("result" in late),"A revoked document must not receive the held result");
+  await page.getByRole("button",{name:"Hide right sidebar"}).click();
+  await iframe().waitFor({state:"detached",timeout});
+  await page.getByRole("button",{name:"Show right sidebar"}).click();
+  await ready();
+  const afterGuestReload=await iframe().getAttribute("src");
+  assert.notEqual(afterGuestReload,reopened);
+  await shot("06-guest-navigation-recovered");
   await page.getByRole("button",{name:"New Thread"}).click();
   await iframe().waitFor({state:"detached",timeout});
-  await released(reopened);
+  await released(afterGuestReload);
   await reopen();
   await ready();
   const beforeReload=await iframe().getAttribute("src");
