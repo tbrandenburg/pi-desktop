@@ -117,6 +117,7 @@ try {
   const bridge = (method, ...args) => page.evaluate(([m, a]) => window.pi.mcpApps[m](...a), [method, args]);
   await rejects(bridge("callTool", thread.id, callId, "model_only", {}), /not available to apps/);
   await rejects(bridge("callTool", thread.id, callId, "not_a_tool", {}), /not available to apps/);
+  await rejects(bridge("callTool", thread.id, callId, "show", {}), /not available to apps/); // implicit visibility is refused
   await rejects(bridge("callTool", thread.id, "unknown-call", "bump", {}), /Unknown MCP app tool call/);
   await rejects(bridge("loadResource", thread.id, callId, "ui://appdemo/other"), /not announced/);
   await rejects(bridge("loadResource", thread.id, callId, "file:///etc/passwd"), /ui:\/\//);
