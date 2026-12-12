@@ -124,6 +124,12 @@ async function start(workspace: string, save: (update: Preferences) => void) {
   };
   win.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
   win.webContents.on("will-navigate", (event) => event.preventDefault());
+  // Initial parent-driven iframe load is allowed; a guest document cannot navigate itself.
+  win.webContents.on("will-frame-navigate", details => {
+    if (details.frame?.url.startsWith(APP_SCHEME + ":") || details.initiator?.url.startsWith(APP_SCHEME + ":")) {
+      details.preventDefault();
+    }
+  });
   win.webContents.session.setPermissionRequestHandler((_contents, _permission, callback) => callback(false));
   win.webContents.session.setPermissionCheckHandler(() => false);
   const assertSender = (event: IpcMainInvokeEvent) => {
@@ -167,9 +173,9 @@ async function start(workspace: string, save: (update: Preferences) => void) {
   ipcMain.handle("pi:openNativeApp", async (event, raw) => {
     assertSender(event);
     const request = z.object({ threadId: id.max(256), version: z.number().int().positive() }).strict().parse(raw);
-    const generation = desktopMenu.appFrames.generation();
+    const ticket = desktopMenu.beginOpenApp(request.threadId, request.version);
     await owned(request.threadId);
-    return desktopMenu.openApp(request.threadId, request.version, generation);
+    return desktopMenu.openApp(request.threadId, request.version, ticket);
   });
   ipcMain.handle("pi:callNativeAppTool", async (event, raw) => {
     assertSender(event);
@@ -243,7 +249,11 @@ async function start(workspace: string, save: (update: Preferences) => void) {
   // A guest iframe load also emits did-start-loading. Only a new main
   // document invalidates renderer subscriptions and mounted app leases.
   win.webContents.on("did-start-navigation", details => {
-    if (details.isMainFrame && !details.isSameDocument) clearSubscriptions();
+    if (details.isSameDocument) return;
+    if (details.isMainFrame) clearSubscriptions();
+    // Revoke at navigation start (including reload) before a replacement document
+    // can reuse its WindowProxy or receive an outstanding handler result.
+    else if (details.frame?.url.startsWith(APP_SCHEME + ":")) desktopMenu.revokeAppDocument(details.frame.url);
   });
   win.webContents.on("render-process-gone", clearSubscriptions);
   win.webContents.on("destroyed", clearSubscriptions);
