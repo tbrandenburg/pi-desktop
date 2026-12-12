@@ -16,6 +16,7 @@
 [![Electron](https://img.shields.io/badge/electron-45-9feaf9?logo=electron&logoColor=black)](package.json)
 [![PRs Welcome](https://img.shields.io/badge/PRs-welcome-brightgreen.svg)](CONTRIBUTING.md)
 
+[Website & Live UI demo](https://tbrandenburg.github.io/pi-desktop/) •
 [Getting Started](#getting-started) •
 [Features](#features) •
 [UI extendability](#ui-extendability) •
