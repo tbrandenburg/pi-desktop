@@ -146,19 +146,23 @@ try {
     await mkdir(join(dirs.agent, "extensions"));
     await writeFile(join(dirs.agent, "extensions", "menu-fixture.ts"), `export default function(pi) {
       pi.registerCommand("menu-fixture", { handler: async () => pi.setSessionName("Menu fixture executed") });
+      pi.registerCommand("widget-fixture", { handler: async () => pi.setSessionName("Widget fixture executed") });
       pi.registerCommand("sidebar-fixture", { handler: async () => pi.setSessionName("Sidebar fixture executed") });
       pi.registerCommand("composer-fixture", { handler: async () => pi.setSessionName("Composer fixture executed") });
       pi.registerCommand("header-fixture", { handler: async () => {
         pi.events.emit("pi-desktop:status", { id: "git", text: "main · updated" });
         pi.events.emit("pi-desktop:widget", { id: "project", title: "Project status", lines: ["Build: successful"] });
         pi.events.emit("pi-desktop:menu", { command: "sidebar-fixture", label: "Retry sidebar action", locations: ["menu", "sidebar", "composer"], replace: true });
-        pi.events.emit("pi-desktop:widget", { id: "context", title: "Context", lines: ["Context ready"], location: "composer" });
+        pi.events.emit("pi-desktop:widget", { id: "context", title: "Context", lines: ["Context ready"], location: "composer",
+          collapsible: true, actions: [{ label: "Widget action", command: "widget-fixture" }, { label: "Missing widget action", command: "missing" }] });
+        pi.events.emit("pi-desktop:prompt", { id: "review", label: "Review changes", text: "Review the changes." });
         pi.setSessionName("Header fixture executed");
       } });
       pi.registerCommand("footer-fixture", { handler: async () => {
         pi.events.emit("pi-desktop:status", { id: "git", text: null });
         pi.events.emit("pi-desktop:widget", { id: "project", lines: null });
         pi.events.emit("pi-desktop:widget", { id: "context", lines: null });
+        pi.events.emit("pi-desktop:prompt", { id: "review", text: null });
         pi.events.emit("pi-desktop:menu", { command: "sidebar-fixture", label: null });
         pi.setSessionName("Footer fixture executed");
       } });
@@ -453,12 +457,31 @@ try {
     await page.waitForFunction(async id => (await window.pi.client.getThread(id)).metadata.title === "Composer fixture executed", thread.id);
     await page.getByLabel("Extension actions", { exact: true }).selectOption("sidebar-fixture", { timeout });
     await page.waitForFunction(async id => (await window.pi.client.getThread(id)).metadata.title === "Sidebar fixture executed", thread.id);
+    const prompts = page.getByLabel("Prompt templates", { exact: true });
+    const input = page.getByRole("textbox", { name: "Message input" });
+    await prompts.selectOption("review", { timeout });
+    await page.waitForFunction(() => document.querySelector('[aria-label="Message input"]').value === "Review the changes.");
+    await input.fill("Keep my draft");
+    await prompts.selectOption("review", { timeout });
+    await page.waitForFunction(() => document.querySelector('[aria-label="Message input"]').value === "Keep my draft\n\nReview the changes.");
+    const contextWidget = page.getByLabel("Composer widgets", { exact: true }).locator("details");
+    await contextWidget.locator("summary").click();
+    await contextWidget.getByText("Context ready", { exact: true }).waitFor({ state: "hidden", timeout });
+    await contextWidget.locator("summary").click();
+    await contextWidget.getByText("Context ready", { exact: true }).waitFor({ timeout });
+    assert.equal(await contextWidget.getByRole("button", { name: "Missing widget action", exact: true }).count(), 0);
+    await contextWidget.getByRole("button", { name: "Widget action", exact: true }).click({ timeout });
+    await page.waitForFunction(async id => (await window.pi.client.getThread(id)).metadata.title === "Widget fixture executed", thread.id);
+    assert.equal(fixture.requests.length, beforeMenu, "Prompt insertion and widget commands must not invoke a model");
+    await screenshot("07d-interactive-widgets");
+    await input.fill("");
     await screenshot("07c-extension-surfaces");
     await page.getByLabel("Footer extension actions", { exact: true }).selectOption("footer-fixture", { timeout });
     await page.waitForFunction(async id => (await window.pi.client.getThread(id)).metadata.title === "Footer fixture executed", thread.id);
     await page.getByText("main · updated", { exact: true }).waitFor({ state: "hidden", timeout });
     await page.getByLabel("Sidebar widgets", { exact: true }).waitFor({ state: "hidden", timeout });
     await page.getByLabel("Composer widgets", { exact: true }).waitFor({ state: "hidden", timeout });
+    await prompts.waitFor({ state: "hidden", timeout });
     await updatedAction.waitFor({ state: "hidden", timeout });
     assert.equal(await page.getByLabel("Extension actions", { exact: true }).locator('option[value="sidebar-fixture"]').count(), 0);
     assert.equal(await app.evaluate(({ Menu }) => Menu.getApplicationMenu().items.find(i => i.label === "Extensions")?.submenu.items.some(i => i.label === "Retry sidebar action")), false);
@@ -471,6 +494,7 @@ try {
   assert.equal(await page.locator(".pi-desktop-footer").count(), 0);
   assert.equal(await page.getByLabel("Sidebar widgets", { exact: true }).count(), 0);
   assert.equal(await page.getByLabel("Header extension actions", { exact: true }).count(), 0);
+  assert.equal(await page.getByLabel("Prompt templates", { exact: true }).count(), 0);
   const denied = await page.evaluate(async id => {
     try { await window.pi.client.getThread(id); return false; }
     catch (e) { return String(e).includes("Thread not in selected workspace"); }

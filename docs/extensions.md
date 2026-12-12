@@ -84,6 +84,47 @@ to 160 characters, widget titles to 120 and widgets to 1–12 lines of up to
 invalid payloads are ignored. Only the selected session is displayed, even
 during agent runs; nothing is persisted or replayed after shutdown.
 
+### Widget actions and collapse
+
+```ts
+pi.events.emit("pi-desktop:widget", {
+  id: "git",
+  title: "Git status",
+  lines: ["Branch: main", "3 modified files"],
+  collapsible: true,
+  actions: [
+    { label: "Show diff", command: "git-diff" },
+    { label: "Run tests", command: "run-tests" },
+  ],
+});
+```
+
+A widget may have up to four distinct registered extension commands, with
+the same label and command limits as menu contributions. Commands need not
+also be registered in the menu; unavailable commands are hidden. Widget actions
+use the same selected-session, idle and stale-action checks as command selectors.
+When `collapsible: true`, the widget starts expanded and the user may collapse
+it locally. Omitted or false preserves the original static card.
+
+## Prompt templates
+
+```ts
+pi.events.emit("pi-desktop:prompt", {
+  id: "review",
+  label: "Review changes",
+  text: "Review my current Git changes for bugs.",
+});
+```
+
+The composer gets a compact Prompts selector when the selected live session
+offers templates. Selecting one inserts it into the stock composer, appending
+after two newlines when a draft already exists. It never submits a message or
+executes a command. Templates are unavailable while the agent is running or
+the composer cannot edit. Re-emit the ID to replace it, or remove with
+`{ id: "review", text: null }`. Each session supports up to 16 templates,
+labels up to 120 characters and nonblank plain text up to 8,000 characters
+(including newlines and tabs). Templates are not persisted by the desktop.
+
 ## Notifications
 
 ```ts
