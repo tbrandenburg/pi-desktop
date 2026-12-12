@@ -1,4 +1,4 @@
-import { app, BrowserWindow, dialog, ipcMain, Menu, nativeTheme, Notification, shell, type IpcMainInvokeEvent, type OpenDialogOptions } from "electron";
+import { app, BrowserWindow, dialog, ipcMain, Menu, nativeTheme, Notification, protocol, shell, type IpcMainInvokeEvent, type OpenDialogOptions } from "electron";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { z } from "zod";
@@ -7,6 +7,7 @@ import { createWorkspaceHandlers, guardUnsupportedCommands } from "./workspace-c
 import { createDesktopMenu } from "./desktop-menu.mjs";
 import { createLiveUiExtension } from "./live-ui.mjs";
 import { actionLocations } from "../shared/desktop-actions.js";
+import { APP_SCHEME } from "../shared/native-apps.js";
 import { configureUserData } from "./user-data.mjs";
 
 import { readPreferences, writePreferences, type Preferences } from "./preferences.mjs";
@@ -22,6 +23,7 @@ const workspaceDialogOptions: OpenDialogOptions = {
 
 // Electron ESM must finish evaluating before the ready event is emitted.
 export const startup = (async () => {
+  protocol.registerSchemesAsPrivileged([{ scheme: APP_SCHEME, privileges: { standard: true, secure: true } }]);
   configureUserData(app);
   await app.whenReady();
   const userData = app.getPath("userData");
@@ -82,6 +84,7 @@ async function start(workspace: string, save: (update: Preferences) => void) {
       }
     } catch { console.warn("Could not display extension notification"); }
   });
+  protocol.handle(APP_SCHEME, request => desktopMenu.appFrames.serve(request.url));
   const pi = createPiNodeClient({
     workspacePath: workspace, agentDir,
     configureSession: async ({ cwd }) => {
@@ -121,6 +124,14 @@ async function start(workspace: string, save: (update: Preferences) => void) {
   };
   win.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
   win.webContents.on("will-navigate", (event) => event.preventDefault());
+  // Initial parent-driven iframe load is allowed; a guest document cannot navigate itself.
+  win.webContents.on("will-frame-navigate", details => {
+    if (details.frame?.url.startsWith(APP_SCHEME + ":") || details.initiator?.url.startsWith(APP_SCHEME + ":")) {
+      if (details.frame?.url) desktopMenu.revokeAppDocument(details.frame.url);
+      if (details.initiator?.url) desktopMenu.revokeAppDocument(details.initiator.url);
+      details.preventDefault();
+    }
+  });
   win.webContents.session.setPermissionRequestHandler((_contents, _permission, callback) => callback(false));
   win.webContents.session.setPermissionCheckHandler(() => false);
   const assertSender = (event: IpcMainInvokeEvent) => {
@@ -159,6 +170,26 @@ async function start(workspace: string, save: (update: Preferences) => void) {
       try { await executeMenuCommand(threadId, command, available); }
       catch { throw new Error("Could not execute extension command."); }
     });
+  });
+  const appFrame = z.object({ threadId: id.max(256), url: z.string().max(256) }).strict();
+  ipcMain.handle("pi:openNativeApp", async (event, raw) => {
+    assertSender(event);
+    const request = z.object({ threadId: id.max(256), version: z.number().int().positive() }).strict().parse(raw);
+    const ticket = desktopMenu.beginOpenApp(request.threadId, request.version);
+    await owned(request.threadId);
+    return desktopMenu.openApp(request.threadId, request.version, ticket);
+  });
+  ipcMain.handle("pi:callNativeAppTool", async (event, raw) => {
+    assertSender(event);
+    const request = appFrame.extend({ name: id.max(128), args: z.string().max(16384) }).strict().parse(raw);
+    await owned(request.threadId);
+    return desktopMenu.callApp(request.threadId, request.url, request.name, request.args);
+  });
+  ipcMain.handle("pi:releaseNativeApp", (event, raw) => {
+    assertSender(event);
+    const { threadId, url } = appFrame.parse(raw);
+    // Release only an exact matching mounted lease; never look up or open another session.
+    desktopMenu.releaseApp(threadId, url);
   });
   ipcMain.handle("pi:workspace", (event) => { assertSender(event); return workspace; });
   // Load Pi-backed credential management only after the active profile is set.
@@ -217,7 +248,15 @@ async function start(workspace: string, save: (update: Preferences) => void) {
     assertSender(event);
     unsubscribe(id.parse(key));
   });
-  win.webContents.on("did-start-loading", clearSubscriptions);
+  // A guest iframe load also emits did-start-loading. Only a new main
+  // document invalidates renderer subscriptions and mounted app leases.
+  win.webContents.on("did-start-navigation", details => {
+    if (details.isSameDocument) return;
+    if (details.isMainFrame) clearSubscriptions();
+    // Revoke at navigation start (including reload) before a replacement document
+    // can reuse its WindowProxy or receive an outstanding handler result.
+    else if (details.frame?.url.startsWith(APP_SCHEME + ":")) desktopMenu.revokeAppDocument(details.frame.url);
+  });
   win.webContents.on("render-process-gone", clearSubscriptions);
   win.webContents.on("destroyed", clearSubscriptions);
 

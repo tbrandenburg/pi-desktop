@@ -12,7 +12,8 @@ vi.mock("electron", () => ({
 }));
 import type { ApiKeyMenuBridge } from "../shared/api-keys.js" with { "resolution-mode": "import" };
 import type { DesktopActionBridge } from "../shared/desktop-actions.js" with { "resolution-mode": "import" };
-let bridge: ApiKeyMenuBridge & DesktopActionBridge & { client: PiClient; workspace(): Promise<string>; version(): Promise<string>; appName(): Promise<string> };
+import type { NativeAppBridge } from "../shared/native-apps.js" with { "resolution-mode": "import" };
+let bridge: ApiKeyMenuBridge & DesktopActionBridge & NativeAppBridge & { client: PiClient; workspace(): Promise<string>; version(): Promise<string>; appName(): Promise<string> };
 beforeAll(async () => {
   await import("./index.cjs");
   expect(transport.expose).toHaveBeenCalledTimes(1);
@@ -21,7 +22,7 @@ beforeAll(async () => {
 });
 
 it("exposes only the named bridge, never arbitrary IPC or Node access", async () => {
-  expect(Object.keys(bridge).sort()).toEqual(["appName", "client", "listProviderAuth", "onDesktopActions", "onManageApiKeys", "removeApiKey", "runExtensionAction", "saveApiKey", "setMenuThread", "version", "workspace"]);
+  expect(Object.keys(bridge).sort()).toEqual(["appName", "callNativeAppTool", "client", "listProviderAuth", "onDesktopActions", "onManageApiKeys", "openNativeApp", "releaseNativeApp", "removeApiKey", "runExtensionAction", "saveApiKey", "setMenuThread", "version", "workspace"]);
   expect(Object.keys(bridge.client).sort()).toEqual([
     "archiveThread", "cancelRun", "clearQueue", "createThread", "deleteThread", "getAvailableModels",
     "getThread", "listThreads", "renameThread", "respondToHostUiRequest", "sendMessage",
@@ -112,4 +113,15 @@ it("forwards only named extension action operations and hides IPC event data", a
   const request = { threadId: "thread", revision: 1, command: "fixture", location: "composer" as const, widgetId: "project" };
   await bridge.runExtensionAction(request);
   expect(transport.invoke).toHaveBeenLastCalledWith("pi:runExtensionAction", request);
+});
+
+it("forwards only named native app lease and handler operations", async () => {
+  await bridge.openNativeApp("thread", 2);
+  await bridge.callNativeAppTool("thread", "pi-desktop-app://token/", "refresh", "{}");
+  await bridge.releaseNativeApp("thread", "pi-desktop-app://token/");
+  expect(transport.invoke.mock.calls.slice(-3)).toEqual([
+    ["pi:openNativeApp", { threadId: "thread", version: 2 }],
+    ["pi:callNativeAppTool", { threadId: "thread", url: "pi-desktop-app://token/", name: "refresh", args: "{}" }],
+    ["pi:releaseNativeApp", { threadId: "thread", url: "pi-desktop-app://token/" }],
+  ]);
 });

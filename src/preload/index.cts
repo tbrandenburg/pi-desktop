@@ -50,6 +50,10 @@ contextBridge.exposeInMainWorld("pi", {
     return () => { ipcRenderer.removeListener("pi:desktopActions", receive); };
   },
   runExtensionAction: (request: DesktopActionRequest): Promise<void> => ipcRenderer.invoke("pi:runExtensionAction", request),
+  openNativeApp: (threadId: string, version: number) => ipcRenderer.invoke("pi:openNativeApp", { threadId, version }),
+  callNativeAppTool: (threadId: string, url: string, name: string, args: string) =>
+    ipcRenderer.invoke("pi:callNativeAppTool", { threadId, url, name, args }),
+  releaseNativeApp: (threadId: string, url: string) => ipcRenderer.invoke("pi:releaseNativeApp", { threadId, url }),
   workspace: () => ipcRenderer.invoke("pi:workspace"),
   version: () => ipcRenderer.invoke("pi:version"),
   appName: () => ipcRenderer.invoke("pi:appName"),

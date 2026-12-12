@@ -31,7 +31,8 @@
     "probe": "node scripts/adapter-probe.mjs",
     "assistant-ui:drift-check": "node scripts/assistant-ui-drift.mjs",
     "assistant-ui:upstream-check": "node scripts/assistant-ui-drift.mjs --upstream",
-    "test:e2e": "node scripts/e2e/playwright.mjs"
+    "test:e2e": "node scripts/e2e/playwright.mjs",
+    "test:e2e:native-apps": "node scripts/e2e/native-apps.mjs"
   },
   "overrides": {
     "@emnapi/core": "1.11.3",
@@ -60,6 +61,8 @@
     "@earendil-works/pi-agent-core": "1.7.0",
     "@earendil-works/pi-ai": "1.7.0",
     "@earendil-works/pi-coding-agent": "1.7.0",
+    "@modelcontextprotocol/core": "2.5.0",
+    "@modelcontextprotocol/ext-apps": "2.1.0",
     "assistant-stream": "0.3.60",
     "class-variance-authority": "^0.7.1",
     "cmdk": "^1.1.1",

@@ -15,6 +15,7 @@ const shell = vi.hoisted(() => {
   const win = { webContents: contents, once: vi.fn(), show: vi.fn(), loadFile: vi.fn(async (_path: string) => {}), isDestroyed: () => false };
   return {
     handlers, frame, contents, win,
+    protocol: { registerSchemesAsPrivileged: vi.fn(), handle: vi.fn() },
     notificationSupported: vi.fn(() => true), notificationShow: vi.fn(), notificationCreate: vi.fn(),
     nativeTheme: { themeSource: "system", get shouldUseDarkColors() { return this.themeSource === "dark"; } },
     BrowserWindow: vi.fn(function (_options: unknown) { return win; }),
@@ -27,7 +28,7 @@ const shell = vi.hoisted(() => {
 vi.mock("electron", () => ({
   app: shell.app, BrowserWindow: shell.BrowserWindow, dialog: shell.dialog,
   ipcMain: { handle: (name: string, handler: (...args: unknown[]) => unknown) => shell.handlers.set(name, handler) },
-  Menu: shell.menu, nativeTheme: shell.nativeTheme, shell: shell.external,
+  Menu: shell.menu, nativeTheme: shell.nativeTheme, shell: shell.external, protocol: shell.protocol,
   Notification: Object.assign(function (options: unknown) { shell.notificationCreate(options); return { show: shell.notificationShow }; }, { isSupported: shell.notificationSupported }),
 }));
 
@@ -38,6 +39,8 @@ let originalArgv: string[];
 let windowOptions: unknown;
 let denyWindow: () => unknown;
 let navigate: (event: unknown) => void;
+let startNavigation: (details: { isMainFrame: boolean; isSameDocument: boolean; frame?: { url: string } }) => void;
+let frameNavigation: (details: { frame?: { url: string }; initiator?: { url: string }; preventDefault: () => void }) => void;
 let permissionRequest: (...args: unknown[]) => void;
 let permissionCheck: () => boolean;
 let menuTemplate: unknown;
@@ -52,6 +55,7 @@ beforeAll(async () => {
   await Promise.all([workspace, other, agentDir].map(p => mkdir(p, { recursive: true })));
   await mkdir(join(agentDir, "extensions"));
   await writeFile(join(agentDir, "extensions", "menu-fixture.ts"), `export default function(pi) {
+    pi.registerCommand("app-fixture", { handler: async () => pi.events.emit("pi-desktop:app", { id: "proof", location: "right-sidebar", html: "<h1>Proof</h1>", tools: { refresh: () => ({ content: [{ type: "text", text: "Ready" }] }) } }) });
     pi.registerCommand("menu-fixture", { handler: async () => pi.setSessionName("Menu fixture executed") });
     pi.registerCommand("shortcut-fixture", { handler: async () => pi.setSessionName("Shortcut fixture executed") });
     pi.registerCommand("second-shortcut", { handler: async () => pi.setSessionName("Second shortcut executed") });
@@ -158,6 +162,8 @@ beforeAll(async () => {
   const { startup } = await import("./index.mjs");
   await startup;
   expect(shell.app.exit).not.toHaveBeenCalled();
+  expect(shell.protocol.registerSchemesAsPrivileged).toHaveBeenCalledExactlyOnceWith([{ scheme: "pi-desktop-app", privileges: { standard: true, secure: true } }]);
+  expect(shell.protocol.handle).toHaveBeenCalledExactlyOnceWith("pi-desktop-app", expect.any(Function));
   expect(shell.dialog.showMessageBox).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ title: "pi-desktop — Agent security" }));
   expect(shell.app.setPath).toHaveBeenCalledWith("userData", join(root, ".pi-desktop"));
   expect(shell.win.loadFile).toHaveBeenCalledWith(entry);
@@ -172,6 +178,8 @@ beforeAll(async () => {
   windowOptions = shell.BrowserWindow.mock.calls[0]![0];
   denyWindow = shell.contents.setWindowOpenHandler.mock.calls[0]![0];
   navigate = shell.contents.on.mock.calls.find(([name]) => name === "will-navigate")![1];
+  startNavigation = shell.contents.on.mock.calls.find(([name]) => name === "did-start-navigation")![1];
+  frameNavigation = shell.contents.on.mock.calls.find(([name]) => name === "will-frame-navigate")![1];
   permissionRequest = shell.contents.session.setPermissionRequestHandler.mock.calls[0]![0];
   permissionCheck = shell.contents.session.setPermissionCheckHandler.mock.calls[0]![0];
   menuTemplate = shell.menu.buildFromTemplate.mock.calls[0]![0];
@@ -218,6 +226,12 @@ it("authorizes sender, main frame and exact local page before dispatching real P
   await expect(call("subscribe", "key", "missing")).rejects.toThrow("Thread not in selected workspace");
   expect(call("unsubscribe", "key")).toBeUndefined();
   expect(shell.handlers.has("pi:eval")).toBe(false);
+  for (const name of ["openNativeApp", "callNativeAppTool", "releaseNativeApp"]) {
+    const handler = shell.handlers.get("pi:" + name)!;
+    await expect(async () => handler({ sender: shell.contents, senderFrame: {} }, {})).rejects.toThrow("Untrusted IPC sender");
+  }
+  await expect(call("openNativeApp", { threadId: "missing", version: 1 })).rejects.toThrow("Thread not in selected workspace");
+  await expect(call("callNativeAppTool", { threadId: "missing", url: "pi-desktop-app://missing/", name: "refresh", args: "{}" })).rejects.toThrow("Thread not in selected workspace");
 });
 
 it("relaunches only after native workspace selection and explicit confirmation", async () => {
@@ -551,4 +565,37 @@ it("allocates local native shortcuts to selected registered commands without ove
   expect(menu()).toEqual([]);
   call("setMenuThread", null);
   await call("deleteThread", b);
+});
+
+it("preserves app leases on subframe and same-document navigation; revokes them on renderer reload", async () => {
+  const threadId = (await call("createThread") as { metadata: { id: string } }).metadata.id;
+  call("setMenuThread", threadId);
+  await call("sendMessage", threadId, { content: "/app-fixture" });
+  const snapshot = call("setMenuThread", threadId) as import("../shared/desktop-actions.js").DesktopActions;
+  expect(snapshot.app).toMatchObject({ id: "proof", title: "proof" });
+  const { url } = await call("openNativeApp", { threadId, version: snapshot.app!.version }) as { url: string };
+  const request = { threadId, url, name: "refresh", args: "{}" };
+  for (const details of [{ isMainFrame: false, isSameDocument: false }, { isMainFrame: true, isSameDocument: true }]) {
+    startNavigation(details);
+    await expect(call("callNativeAppTool", request)).resolves.toEqual({ content: [{ type: "text", text: "Ready" }] });
+    expect(call("setMenuThread", threadId)).toEqual(snapshot);
+  }
+  const preventDefault = vi.fn();
+  frameNavigation({ frame: { url: "about:blank" }, preventDefault });
+  expect(preventDefault).not.toHaveBeenCalled();
+  startNavigation({ isMainFrame: false, isSameDocument: true, frame: { url } });
+  await expect(call("callNativeAppTool", request)).resolves.toEqual({ content: [{ type: "text", text: "Ready" }] });
+  frameNavigation({ frame: { url: url + "#fragment" }, preventDefault });
+  expect(preventDefault).toHaveBeenCalledOnce();
+  await expect(call("callNativeAppTool", request)).rejects.toThrow("Tool not available");
+  const reopened = await call("openNativeApp", { threadId, version: snapshot.app!.version }) as { url: string };
+  startNavigation({ isMainFrame: false, isSameDocument: false, frame: { url: reopened.url } });
+  await expect(call("callNativeAppTool", { ...request, url: reopened.url })).rejects.toThrow("Tool not available");
+  expect(call("setMenuThread", threadId)).toEqual(snapshot);
+  const finalFrame = await call("openNativeApp", { threadId, version: snapshot.app!.version }) as { url: string };
+  startNavigation({ isMainFrame: true, isSameDocument: false });
+  await expect(call("callNativeAppTool", { ...request, url: finalFrame.url })).rejects.toThrow("Tool not available");
+  expect((call("setMenuThread", threadId) as import("../shared/desktop-actions.js").DesktopActions).app).toEqual(snapshot.app);
+  call("setMenuThread", null);
+  await call("deleteThread", threadId);
 });
