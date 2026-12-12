@@ -1,4 +1,4 @@
-import { app, BrowserWindow, dialog, ipcMain, Menu, nativeTheme, shell, type IpcMainInvokeEvent, type OpenDialogOptions } from "electron";
+import { app, BrowserWindow, dialog, ipcMain, Menu, nativeTheme, protocol, shell, type IpcMainInvokeEvent, type OpenDialogOptions } from "electron";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { z } from "zod";
@@ -9,6 +9,8 @@ import { configureUserData } from "./user-data.mjs";
 import { readPreferences, writePreferences, type Preferences } from "./preferences.mjs";
 import { canonicalDirectory, selectWorkspace } from "./workspace-selection.mjs";
 import { showSecurityNotice, piSecurityGuide, piSettingsGuide, piIsolationGuide } from "./security-notice.mjs";
+import { createAppsHost, mcpAppsEnabled } from "./mcp-apps/host.mjs";
+import { MCP_APPS_ARGUMENT, MCP_APPS_SCHEME } from "../shared/mcp-apps.js";
 
 const workspaceDialogOptions: OpenDialogOptions = {
   title: "Select Workspace",
@@ -20,6 +22,8 @@ const workspaceDialogOptions: OpenDialogOptions = {
 // Electron ESM must finish evaluating before the ready event is emitted.
 export const startup = (async () => {
   configureUserData(app);
+  // Experimental opt-in; must be registered before the ready event.
+  if (mcpAppsEnabled()) protocol.registerSchemesAsPrivileged([{ scheme: MCP_APPS_SCHEME, privileges: { standard: true, secure: true } }]);
   await app.whenReady();
   const userData = app.getPath("userData");
   let preferences = readPreferences(userData);
@@ -70,11 +74,16 @@ async function start(workspace: string, save: (update: Preferences) => void) {
     });
     return response === 0;
   });
+  const apps = mcpAppsEnabled() ? createAppsHost() : undefined;
   const pi = createPiNodeClient({
     workspacePath: workspace, agentDir,
     configureSession: async ({ cwd }) => {
       const settingsManager = SettingsManager.create(cwd, agentDir, {
         projectTrusted: cwd === workspace && projectTrusted,
+      });
+      const experimental = await apps?.session().catch((error: unknown) => {
+        console.warn("Experimental MCP Apps unavailable; using stock MCP tools", error);
+        return undefined;
       });
       // SDK sessions do not load the CLI's built-ins. Register them using
       // Pi's native names so settings and replacement extensions still apply.
@@ -83,8 +92,9 @@ async function start(workspace: string, save: (update: Preferences) => void) {
         extensionFactories: [
           { name: "codemode", factory: createCodemodeExtension(), builtin: true, replaceable: true },
           { name: "tool-search", factory: createToolSearchExtension(), builtin: true, replaceable: true },
-          { name: "mcp", factory: createMcpExtension(), builtin: true, replaceable: true },
+          { name: "mcp", factory: createMcpExtension(experimental ? { createTransport: experimental.createTransport } : {}), builtin: true, replaceable: true },
           guardUnsupportedCommands,
+          ...(experimental ? [experimental.extension] : []),
         ],
       });
       await resourceLoader.reload();
@@ -99,6 +109,7 @@ async function start(workspace: string, save: (update: Preferences) => void) {
     webPreferences: {
       preload: join(here, "../preload/index.cjs"),
       contextIsolation: true, sandbox: true, nodeIntegration: false,
+      ...(apps ? { additionalArguments: [MCP_APPS_ARGUMENT] } : {}),
     },
   });
   win.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
@@ -114,6 +125,12 @@ async function start(workspace: string, save: (update: Preferences) => void) {
   };
   const id = z.string().min(1);
   const { handlers, owned, cancelAll } = createWorkspaceHandlers(pi, workspace);
+  if (apps) {
+    const deleteThread = handlers.deleteThread;
+    handlers.deleteThread = async (threadId) => { await deleteThread(threadId); apps.drop(threadId); };
+    protocol.handle(MCP_APPS_SCHEME, (request) => apps.frames.serve(request.url));
+    apps.register({ ipc: ipcMain, assertSender, owned });
+  }
   // Explicit PiClient method allowlist, not a general-purpose invoke bridge.
   for (const [name, handler] of Object.entries(handlers)) {
     ipcMain.handle("pi:" + name, (event, ...args: unknown[]) => {
@@ -177,7 +194,16 @@ async function start(workspace: string, save: (update: Preferences) => void) {
     assertSender(event);
     unsubscribe(id.parse(key));
   });
-  win.webContents.on("did-start-loading", clearSubscriptions);
+  if (apps) {
+    // did-start-loading also fires when a guest frame loads, which must not drop subscriptions.
+    win.webContents.on("did-start-navigation", (details) => {
+      if (!details.isMainFrame || details.isSameDocument) return;
+      clearSubscriptions();
+      apps.clearFrames();
+    });
+    win.webContents.on("render-process-gone", apps.clearFrames);
+    win.webContents.on("destroyed", apps.shutdown);
+  } else win.webContents.on("did-start-loading", clearSubscriptions);
   win.webContents.on("render-process-gone", clearSubscriptions);
   win.webContents.on("destroyed", clearSubscriptions);
 
@@ -237,6 +263,7 @@ async function start(workspace: string, save: (update: Preferences) => void) {
     event.preventDefault();
     quitting = true;
     clearSubscriptions();
+    apps?.shutdown();
     void cancelAll().catch(console.error)
       .then(() => getPiThreadSupervisor().dispose())
       .catch(console.error).finally(() => app.quit());

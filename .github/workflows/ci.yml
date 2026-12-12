@@ -102,6 +102,8 @@ jobs:
           xvfb-run -a --server-args="-screen 0 1440x1000x24" bash scripts/smoke-packaged-ui.sh
       - name: Playwright packaged acceptance (deterministic provider)
         run: xvfb-run -a --server-args="-screen 0 1440x1000x24" npm run test:e2e
+      - name: Playwright packaged acceptance (experimental MCP Apps)
+        run: xvfb-run -a --server-args="-screen 0 1440x1000x24" npm run test:e2e:mcp-apps
       - name: Build and verify a customized distribution
         run: |
           # Disposable CI checkout: stage branding exactly as a distribution would.

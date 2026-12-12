@@ -53,6 +53,15 @@ export async function startFixture() {
         assert(match, "MCP server must return its actual fixture result");
         chunk({ content: "MCP " + match[1] + " verified." });
         finish();
+      } else if (last.role === "tool" && content.includes("mcp-app-show-ok")) {
+        // Tool declarations legitimately mention the schema key; check data everywhere and field names in conversation turns.
+        const wire = JSON.stringify(body), turns = JSON.stringify(body.messages);
+        for (const sentinel of ["APP_ONLY_SECRET_7f3a", "PRIVATE_META_SENTINEL_91c2", "ui://", "resourceUri"]) {
+          assert(!wire.includes(sentinel), "Private MCP App data reached the model: " + sentinel);
+        }
+        for (const field of ["_meta", "structuredContent"]) assert(!turns.includes(field), "Private MCP App field reached the model: " + field);
+        chunk({ content: "MCP app " + content.match(/ui-(yes|no)(:broken)?/).slice(1).filter(Boolean).join("") + " verified." });
+        finish();
       } else if (last.role === "tool" && body.messages.at(-2)?.tool_calls?.some(t => t.function?.name === "tool_search")) {
         assert.match(content, /mcp__proof__deferred/, "Native tool_search must discover the deferred MCP tool");
         assert(body.tools.some(t => t.function?.name === "mcp__proof__deferred"), "Deferred MCP tool must now be declared");
@@ -72,6 +81,14 @@ export async function startFixture() {
         assert(body.tools.some(t => t.function?.name === "proof_confirm"), "Fixture extension must be loaded by Pi");
         chunk({ tool_calls: [{ index: 0, id: "proof-" + requests.length, type: "function",
           function: { name: "proof_confirm", arguments: "{}" } }] });
+        finish("tool_calls");
+      } else if (content.includes("E2E_MCP_APP")) {
+        const names = body.tools.map(t => t.function?.name);
+        const tool = content.includes("E2E_MCP_APP_BROKEN") ? "broken" : "show";
+        assert(names.includes("mcp__appdemo__" + tool), "The app's model-visible tool must be declared");
+        assert(!names.some(name => /__(bump|model_only)$/.test(name)), "Only the explicitly exposed tool may be declared");
+        chunk({ tool_calls: [{ index: 0, id: "mcp-app-" + requests.length, type: "function",
+          function: { name: "mcp__appdemo__" + tool, arguments: "{}" } }] });
         finish("tool_calls");
       } else if (content.includes("E2E_MCP_")) {
         const names = body.tools.map(t => t.function?.name);

@@ -1,5 +1,14 @@
 import { contextBridge, ipcRenderer } from "electron";
 import type { PiClient, PiClientEvent } from "@assistant-ui/react-pi" with { "resolution-mode": "import" };
+import type { McpAppsBridge } from "../shared/mcp-apps.js" with { "resolution-mode": "import" };
+
+// Experimental; the main process adds this launch argument only when opted in.
+const mcpApps: McpAppsBridge | undefined = process.argv.includes("--pi-desktop-experimental-mcp-apps") ? {
+  describe: (threadId, toolCallId) => ipcRenderer.invoke("pi:mcpApps:describe", { threadId, toolCallId }),
+  loadResource: (threadId, toolCallId, uri) => ipcRenderer.invoke("pi:mcpApps:loadResource", { threadId, toolCallId, uri }),
+  callTool: (threadId, toolCallId, name, args) => ipcRenderer.invoke("pi:mcpApps:callTool", { threadId, toolCallId, name, arguments: args }),
+  release: (threadId, url) => ipcRenderer.invoke("pi:mcpApps:release", { threadId, url }),
+} : undefined;
 
 const invoke = <K extends Exclude<keyof PiClient, "subscribe">>(name: K) =>
   (...args: Parameters<PiClient[K]>): ReturnType<PiClient[K]> =>
@@ -52,4 +61,5 @@ contextBridge.exposeInMainWorld("pi", {
   listProviderAuth: () => ipcRenderer.invoke("pi:listProviderAuth"),
   saveApiKey: (providerId: string, key: string) => ipcRenderer.invoke("pi:saveApiKey", providerId, key),
   removeApiKey: (providerId: string) => ipcRenderer.invoke("pi:removeApiKey", providerId),
+  ...(mcpApps ? { mcpApps } : {}),
 });

@@ -91,3 +91,15 @@ it("subscribes to the native settings action without exposing IPC event data", (
   unsubscribe();
   expect(transport.removeListener).toHaveBeenCalledWith("pi:manageApiKeys", receive);
 });
+
+it("given the experimental launch argument when loaded then only the four named MCP Apps methods are exposed", async () => {
+  vi.resetModules();
+  transport.expose.mockClear();
+  const argv = process.argv;
+  process.argv = [...argv, "--pi-desktop-experimental-mcp-apps"];
+  try { await import("./index.cjs"); } finally { process.argv = argv; }
+  const exposed = transport.expose.mock.calls.at(-1)![1] as { mcpApps: Record<string, (...args: unknown[]) => unknown> };
+  expect(Object.keys(exposed.mcpApps).sort()).toEqual(["callTool", "describe", "loadResource", "release"]);
+  await exposed.mcpApps.callTool!("t", "c", "bump", { n: 1 });
+  expect(transport.invoke.mock.calls.at(-1)).toEqual(["pi:mcpApps:callTool", { threadId: "t", toolCallId: "c", name: "bump", arguments: { n: 1 } }]);
+});

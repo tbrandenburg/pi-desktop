@@ -94,6 +94,14 @@ as Windows, Linux and macOS binaries — without forking or patching pi-desktop.
   resource loading.
 - **No dev tools required** 📦 — Prebuilt Linux, Windows and macOS downloads.
 
+### Experimental (off by default)
+
+- **Inline MCP Apps** — Set `PI_DESKTOP_EXPERIMENTAL_MCP_APPS=1` before launch
+  to render MCP Apps (`_meta.ui.resourceUri`, `ui://` resources) inline for
+  Pi's MCP tools. Live turns only, HTML apps only, no network access for the
+  app, never enabled in official builds by default and not for production use.
+  See [MCP Apps experiment](docs/mcp-apps-experiment.md).
+
 ### Planned
 
 - Improve compatibility with Pi's extension UI and model restoration.

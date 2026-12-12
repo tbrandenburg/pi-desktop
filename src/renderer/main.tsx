@@ -16,16 +16,19 @@ import { Textarea } from "@/components/ui/textarea";
 import { ApiKeyDialog } from "./api-key-dialog";
 import { missingApiKey } from "./auth-error";
 import type { ApiKeyMenuBridge } from "../shared/api-keys.js";
+import type { McpAppsBridge } from "../shared/mcp-apps.js";
+import { McpAppToolFallback, McpAppToolGroup } from "./mcp-apps";
 import "./styles.css";
 import "./branding/styles.css";
 
 declare global {
-  interface Window { pi: ApiKeyMenuBridge & { client: PiClient; workspace(): Promise<string>; version(): Promise<string>; appName(): Promise<string> } }
+  interface Window { pi: ApiKeyMenuBridge & { client: PiClient; workspace(): Promise<string>; version(): Promise<string>; appName(): Promise<string>; mcpApps?: McpAppsBridge } }
 }
 const client = window.pi.client;
 // Optional build-time asset; absent in the official distribution.
 const logo = import.meta.glob<string>("./branding/logo.png", { eager: true, query: "?url", import: "default" })["./branding/logo.png"];
-const threadComponents = { ComposerExtra: ModelPicker };
+// Experimental MCP Apps host glue is mounted only when the main process opted in.
+const threadComponents = { ComposerExtra: ModelPicker, ...(window.pi.mcpApps ? { ToolFallback: McpAppToolFallback, ToolGroup: McpAppToolGroup } : {}) };
 const AuthUi = createContext<{ revision: number; report: (error: unknown) => boolean }>({ revision: 0, report: () => false });
 
 function App() {

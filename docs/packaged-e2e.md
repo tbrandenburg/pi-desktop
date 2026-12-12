@@ -24,3 +24,7 @@ The live test checks model selection, real anonymous inference and a new turn af
 ## Extension-registered provider
 
 The deterministic packaged suite also installs a synthetic provider in the disposable global Pi extension directory. Its model and credential are absent from `models.json` and `auth.json`. The suite records whether the adapter's uninitialized catalog exposes it, then opens the stock picker, selects the extension model before any user message, and verifies the first actual request uses the extension-only model and credential. It also checks model switching in a live conversation. The raw uninitialized catalog observation is diagnostic; the user-facing picker is required to work. No production provider or account is contacted.
+
+## Experimental MCP Apps
+
+`npm run test:e2e:mcp-apps` (after `npm run pack`, under Xvfb) runs a separate packaged scenario against a deterministic MCP stdio server with an app, using the same provider fixture. It checks flag-off behavior, inline rendering, an interaction that calls an app-visible tool, a negative probe from inside the guest frame, rejected unauthorized/cross-thread/cross-workspace bridge calls, the stock-card fallback, model-context privacy and teardown. See [MCP Apps experiment](mcp-apps-experiment.md).
