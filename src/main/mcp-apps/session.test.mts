@@ -108,10 +108,11 @@ it("given a hidden or disabled tool when its result or an app call arrives then 
 
 it("given a failing server when an app request runs then the guest-bound error is generic and detail stays main-side", async () => {
   const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-  const session = bound(vi.fn(async () => { throw new Error("/home/secret/path stack at server.js:1"); }));
+  const session = bound(vi.fn(async () => { throw Object.assign(new Error("/home/secret/path token=SECRET123"), { code: -32000 }); }));
   await expect(session.callTool("call-1", "bump", {})).rejects.toThrow(/^Request failed$/);
   await expect(session.readApp("call-1", "ui://demo/app")).rejects.toThrow(/^Request failed$/);
   expect(warn).toHaveBeenCalledTimes(2);
+  expect(JSON.stringify(warn.mock.calls)).not.toMatch(/secret|SECRET123/i);
   warn.mockRestore();
 });
 

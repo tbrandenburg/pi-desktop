@@ -152,3 +152,37 @@ it("given requests that are never answered when many are sent then observation s
   session.onToolResult({ toolCallId: "new", input: { i: 299 }, details: { server: "demo", tool: "show" } });
   expect([session.describe("old"), session.describe("new")]).toEqual([undefined, { resourceUri: "ui://demo/a" }]);
 });
+
+it("given a refresh whose second tools/list page fails when a model call to a page-2 app-only tool is sent then it is still blocked", async () => {
+  const { sent, deliver, wrapped } = await withApp();
+  const replies: unknown[] = [];
+  wrapped.onMessage(message => replies.push(message));
+  await wrapped.send({ jsonrpc: "2.0", id: 50, method: "tools/list" } as never);
+  deliver({ jsonrpc: "2.0", id: 50, result: { tools: [{ name: "show", inputSchema: {} }], nextCursor: "p2" } });
+  await wrapped.send({ jsonrpc: "2.0", id: 51, method: "tools/list", params: { cursor: "p2" } } as never);
+  deliver({ jsonrpc: "2.0", id: 51, error: { code: -32000, message: "boom" } });
+  const before = sent.length;
+  await wrapped.send({ jsonrpc: "2.0", id: 52, method: "tools/call", params: { name: "bump", arguments: {} } } as never);
+  await Promise.resolve();
+  expect(sent.length).toBe(before);
+  expect(replies.at(-1)).toMatchObject({ id: 52, error: { message: "This MCP tool is only available to its app." } });
+});
+
+it("given a complete paginated refresh when the last page arrives then the new map replaces the old one", async () => {
+  const { sent, deliver, wrapped, session } = await withApp();
+  await wrapped.send({ jsonrpc: "2.0", id: 60, method: "tools/list" } as never);
+  deliver({ jsonrpc: "2.0", id: 60, result: { tools: [{ name: "a", inputSchema: {} }], nextCursor: "n" } });
+  await wrapped.send({ jsonrpc: "2.0", id: 61, method: "tools/list", params: { cursor: "n" } } as never);
+  deliver({ jsonrpc: "2.0", id: 61, result: { tools: [{ name: "b", inputSchema: {}, _meta: { ui: { visibility: ["app"] } } }] } });
+  await expect(session.callTool("t1", "bump", {})).rejects.toThrow("not available to apps");
+  const call = session.callTool("t1", "b", {});
+  deliver({ jsonrpc: "2.0", id: sent.at(-1)!.id, result: { content: [] } });
+  await expect(call).resolves.toEqual({ content: [] });
+});
+
+it("given a JSON-RPC batch from Pi when sent then it is rejected and nothing is forwarded", async () => {
+  const { sent, wrapped } = await withApp();
+  const before = sent.length;
+  await expect(wrapped.send([{ jsonrpc: "2.0", id: 70, method: "tools/call", params: { name: "bump" } }] as never)).rejects.toThrow("batches");
+  expect(sent.length).toBe(before);
+});
