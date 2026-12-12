@@ -55,7 +55,8 @@ export function createNativeApps() {
     }
   };
   const revokeDocument = (url: string) => {
-    if (mounted?.url === url) release(mounted.threadId, url);
+    // A same-document fragment does not change the lease identity.
+    if (mounted && mounted.url === url.split("#", 1)[0]) release(mounted.threadId, mounted.url);
   };
   const call = async (threadId: string, url: string, app: NativeAppState, idle: () => boolean, name: string, raw: string) => {
     const frame = mounted;
