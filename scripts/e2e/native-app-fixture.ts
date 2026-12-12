@@ -1,4 +1,6 @@
 // Test-only extension copied into the disposable Pi profile after packing.
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 export default function(pi) {
   let count = 42;
   let finishHold;
@@ -24,7 +26,7 @@ export default function(pi) {
         if(!init.hostCapabilities.serverTools)throw Error("missing capability");
         appearance(init.hostContext);
         parent.postMessage({jsonrpc:"2.0",method:"ui/notifications/initialized"},"*");
-        parent.postMessage({jsonrpc:"2.0",method:"ui/notifications/size-changed",params:{height:370}},"*");
+        parent.postMessage({jsonrpc:"2.0",method:"ui/notifications/size-changed",params:{height:document.body.hasAttribute("data-gallery")?620:370}},"*");
         status.textContent="Ready";refresh.disabled=false;denied.disabled=false})();
       refresh.onclick=async()=>{const result=await send("tools/call",{name:"refresh",arguments:{days:Number(document.getElementById("range").value)}});document.getElementById("count").textContent=result.structuredContent.count;status.textContent="Native handler executed"};
       denied.onclick=async()=>{try{await send("tools/call",{name:"unregistered",arguments:{}})}catch(e){status.textContent=e.message}};
@@ -61,7 +63,7 @@ export default function(pi) {
     pi.events.emit("pi-desktop:menu",{command:"remove-app-fixture",label:"Remove app fixture",location:"composer"});
     pi.events.emit("pi-desktop:menu",{command:"restore-app-fixture",label:"Restore app fixture",location:"composer"});
     pi.events.emit("pi-desktop:menu",{command:"finish-app-fixture",label:"Finish held app handler",location:"composer"});
-    for (const command of ["mount-app-surfaces","move-app-fixture","remove-app-surfaces","apply-theme-fixture","partial-theme-fixture","remove-theme-fixture"]) pi.events.emit("pi-desktop:menu",{command,label:command,location:"composer"});
+    for (const command of ["mount-app-surfaces","move-app-fixture","remove-app-surfaces","apply-theme-fixture","partial-theme-fixture","remove-theme-fixture","show-controls-fixture"]) pi.events.emit("pi-desktop:menu",{command,label:command,location:"composer"});
   });
   pi.registerCommand("remove-app-fixture",{handler:async()=>pi.events.emit("pi-desktop:app",{id:"activity",html:null})});
   pi.registerCommand("restore-app-fixture",{handler:async()=>publish()});
@@ -83,6 +85,54 @@ export default function(pi) {
   pi.registerCommand("apply-theme-fixture",{handler:async()=>pi.events.emit("pi-desktop:theme",{id:"fixture-design",light,dark})});
   pi.registerCommand("partial-theme-fixture",{handler:async()=>pi.events.emit("pi-desktop:theme",{id:"fixture-design",light:{"--color-background-primary":"#faf6ee"},dark:{"--color-background-primary":"#202830"}})});
   pi.registerCommand("remove-theme-fixture",{handler:async()=>pi.events.emit("pi-desktop:theme",{id:"fixture-design",remove:true})});
+  // A real extension reads the packaged, local stylesheet; the gallery itself
+  // is test-only. Reuse the same raw or SDK script and normal native handler.
+  pi.registerCommand("show-controls-fixture",{handler:async()=>{
+    const baseline = readFileSync(join(process.resourcesPath,"design","controls.css"),"utf8");
+    const gallery = html
+      .replace(/<style>[\s\S]*?<\/style>/u,()=>"<style>"+baseline+`
+        *{box-sizing:border-box}
+        body{margin:0;padding:14px;background:var(--color-background-secondary)}
+        h2{font-size:1.05rem;margin:0 0 4px;font-weight:650}
+        p{margin:0 0 12px;color:var(--color-text-secondary);font-size:.75rem;line-height:1.4}
+        .fields{display:grid;gap:10px}
+        .field{display:grid;gap:4px;min-width:0}
+        .field>input,.field>textarea,.field>select{width:100%}
+        label,legend{font-size:.75rem;font-weight:500}
+        fieldset{margin:0;padding:0;border:0;display:grid;gap:7px;min-width:0}
+        legend{margin-bottom:5px}
+        .choice{display:flex;align-items:center;gap:7px}
+        .choices{display:flex;flex-wrap:wrap;gap:8px 12px}
+        .actions{display:flex;gap:6px;flex-wrap:wrap}
+        .actions button{flex:1}
+        .scroll-preview{max-height:58px;overflow:auto;border:1px solid var(--color-border-primary);border-radius:var(--border-radius-md);padding:4px 8px;background:var(--color-background-primary)}
+        .scroll-preview div{padding:5px 0;font-size:.75rem;border-bottom:1px solid var(--color-border-primary)}
+        .scroll-preview div:last-child{border:0}
+        small{display:block;color:var(--color-text-secondary);margin-top:8px;font-size:.7rem;overflow-wrap:anywhere}
+        #probe{display:none}
+      </style>`)
+      .replace("<body>","<body data-pi-controls data-gallery>")
+      .replace(/<h2>[\s\S]*?<script>/u,`<h2>Project settings</h2><p>Shared controls · local example</p>
+        <div class="fields">
+          <label class="field">Project name<input id="project-name" value="Repository overview" placeholder="Project name"></label>
+          <label class="field">Time range<select id="range"><option value="7">Last 7 days</option><option value="30">Last 30 days</option></select></label>
+          <label class="field">Description<textarea id="description" rows="2" placeholder="Describe this project">Monitor project activity.</textarea></label>
+          <fieldset><legend>Preferences</legend><label class="choice"><input id="auto-refresh" type="checkbox" checked>Automatic refresh</label>
+          <div class="choices"><label class="choice"><input id="compact" type="radio" name="density" checked>Compact</label><label class="choice"><input id="comfortable" type="radio" name="density">Comfortable</label></div></fieldset>
+          <label class="field">Invalid value<input id="invalid" aria-invalid="true" value="Check this value"></label>
+          <label class="field">Read-only example<input id="disabled" disabled value="Not available"></label>
+          <div class="field"><label for="scroll-preview">Activity preview</label><div class="scroll-preview" id="scroll-preview" tabindex="0"><div>Repository created</div><div>Configuration saved</div><div>Review complete</div><div>Ready to refresh</div></div></div>
+          <div class="actions"><button id="denied" disabled>Denied action</button><button id="refresh" data-variant="primary" disabled>Apply</button></div>
+        </div><small id="status">Connecting</small><small>Count: <span id="count">42</span></small><small id="probe"></small><script>`);
+    let total=42;
+    pi.events.emit("pi-desktop:app",{id:"activity",title:"Control gallery",location:"right-sidebar",html:gallery,tools:{
+      refresh:async args=>{
+        if(args.days!==7&&args.days!==30)throw Error("invalid range");
+        total+=args.days===30?30:1;
+        return {content:[{type:"text",text:"Updated"}],structuredContent:{count:total}};
+      }
+    }});
+  }});
   pi.registerCommand("finish-app-fixture",{handler:async()=>{
     finishHold?.();
     pi.events.emit("pi-desktop:status",{id:"held-app",text:null});
