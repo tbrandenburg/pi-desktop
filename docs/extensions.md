@@ -298,3 +298,22 @@ apply(app.getHostContext());
 ```
 
 Use the variables in guest CSS (with local fallbacks), e.g. `background: var(--color-background-primary, white)`. The host supplies tokens, not arbitrary guest CSS or a component framework. A guest may ignore them. No network fonts, new CSP privileges, forced styling, extra placement API, custom spacing vocabulary or application-specific palette is introduced.
+
+## Optional HTML control baseline
+
+The host uses a small, shared, token-driven stylesheet for desktop-owned native dropdowns and scrollbars. Stock assistant-ui controls remain unchanged. Graphical apps can opt in to the same stylesheet for standard HTML buttons, text inputs, textareas, selects, checkboxes and radio buttons, including focus, hover, invalid and disabled states. It preserves native HTML interaction and accessibility semantics; it does not replace browser popups or add a component framework.
+
+The stylesheet is `src/shared/control-baseline.css` in the source checkout, and `design/controls.css` under `process.resourcesPath` in a packaged installation. An extension can bundle it at build time or read that local file with its existing native Node permissions, then include it inline in the app document. For example:
+
+```ts
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+const controls = readFileSync(join(process.resourcesPath, "design", "controls.css"), "utf8");
+const html = `<!doctype html><html><head><style>${controls}</style></head>
+<body data-pi-controls><label>Project <input type="text"></label>
+<button data-variant="primary">Apply</button></body></html>`;
+```
+
+In development, read the source file instead. Include the SDK theme helper from the previous section in interactive apps to consume the host's effective tokens. The `data-pi-controls` attribute scopes common control styles to that element and descendants; the included stylesheet also gives the guest document subtle theme-aware scrollbars. Guest CSS can override the low-specificity baseline. No stylesheet is injected into existing apps, and no new guest network, file or preload access is granted. Do not fetch it from the iframe. A regular extension that does not include the baseline is unaffected.
+
+The baseline uses existing standard MCP Apps tokens, native browser controls and modest geometry defaults. Native dropdowns remain compact. Forced-colors mode retains OS scrollbar and focus behavior. It is not a guarantee of accessibility compliance or pixel-identical controls across operating systems. Distribution authors can customize the trusted shared CSS at build time; runtime design contributions remain validated tokens only.
