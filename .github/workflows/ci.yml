@@ -104,6 +104,8 @@ jobs:
         run: xvfb-run -a --server-args="-screen 0 1440x1000x24" npm run test:e2e
       - name: Native app packaged E2E (disposable extension)
         run: xvfb-run -a --server-args="-screen 0 1440x1000x24" npm run test:e2e:native-apps
+      - name: Native app packaged E2E (official MCP Apps SDK view)
+        run: xvfb-run -a --server-args="-screen 0 1440x1000x24" npm run test:e2e:native-apps -- --sdk
       - name: Build and verify a customized distribution
         run: |
           # Disposable CI checkout: stage branding exactly as a distribution would.
