@@ -345,7 +345,7 @@ try {
       await send(prompt);
       // The approval shell can mount before the asynchronous host request is projected.
       const approval = page.locator('[data-slot="tool-fallback-approval"]').filter({ hasText: /Allow fixture tool/ });
-      await approval.getByText("Allow fixture tool?", { exact: true }).waitFor({ state: "visible", timeout });
+      await approval.getByText(/Proof approval\s+Allow fixture tool\?/).waitFor({ state: "visible", timeout });
       const before = fixture.requests.length;
       await screenshot("03-" + button.toLowerCase() + "-pending");
       await approval.getByRole("button", { name: button, exact: true }).click();
