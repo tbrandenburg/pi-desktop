@@ -1,6 +1,7 @@
 import type { MenuItemConstructorOptions } from "electron";
 import type { ExtensionFactory, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { z } from "zod";
+import { createNativeApps, type NativeAppState } from "./native-apps.mjs";
 import { actionLocations, type DesktopActions, type DesktopActionRequest, type DesktopNotice, type DesktopWidget, type WidgetAction } from "../shared/desktop-actions.js";
 
 const location = z.enum(["menu", ...actionLocations]);
@@ -51,7 +52,9 @@ type RunCommand = (id: string, command: string, available: () => boolean) => Pro
 
 // A factory instance belongs to one Pi resource loader/session, never to the renderer.
 export function createDesktopMenu(changed: () => void, notify: (notice: DesktopNotice) => void) {
+  const apps = createNativeApps();
   type Session = {
+    app?: NativeAppState;
     items: Map<string, Contribution>;
     statuses: Map<string, DesktopActions["statuses"][number]>;
     widgets: Map<string, Omit<DesktopWidget, "actions"> & { actions?: WidgetAction[] }>;
@@ -108,6 +111,12 @@ export function createDesktopMenu(changed: () => void, notify: (notice: DesktopN
       if (isLive(value.id)) return;
       if (update(session.prompts, value.id, value.text === null ? null : value) && id) refresh(id);
     });
+    pi.events.on("pi-desktop:app", data => {
+      const next = apps.change(session.app, data);
+      if (next === session.app) return;
+      session.app = next;
+      if (id && sessions.get(id) === session && selected === id) { apps.clear(); refresh(id); }
+    });
     pi.events.on("pi-desktop:notify", data => {
       const result = notice.safeParse(data);
       if (result.success && id && selected === id && sessions.get(id) === session) notify(result.data);
@@ -115,6 +124,7 @@ export function createDesktopMenu(changed: () => void, notify: (notice: DesktopN
     pi.on("session_start", (_event, ctx) => {
       context = ctx;
       id = ctx.sessionManager.getSessionId();
+      if (selected === id) apps.clear();
       sessions.set(id, session);
       refresh(id);
     });
@@ -123,6 +133,7 @@ export function createDesktopMenu(changed: () => void, notify: (notice: DesktopN
     pi.on("session_shutdown", () => {
       if (id && sessions.get(id) === session) {
         sessions.delete(id);
+        if (selected === id) apps.clear();
         refresh(id);
       }
       context = undefined;
@@ -131,10 +142,12 @@ export function createDesktopMenu(changed: () => void, notify: (notice: DesktopN
   };
   const select = (id: string | null) => {
     if (selected === id) return;
+    apps.clear();
     selected = id;
     publish();
   };
   const remove = (id: string) => {
+    if (selected === id) apps.clear();
     sessions.delete(id);
     refresh(id);
   };
@@ -172,7 +185,8 @@ export function createDesktopMenu(changed: () => void, notify: (notice: DesktopN
         ...widget, ...(actions === undefined ? {} : { actions: actions.filter(action => session.exists(action.command))
           .map(action => ({ ...action, enabled: session.idle() })) }),
       })) : [],
-      prompts: [...(session?.prompts.values() ?? [])] };
+      prompts: [...(session?.prompts.values() ?? [])],
+      ...(session?.app ? { app: apps.descriptor(session.app) } : {}) };
   };
   const runAction = async (request: DesktopActionRequest, run: RunCommand) => {
     const { threadId, command, location, widgetId } = request;
@@ -238,5 +252,15 @@ export function createDesktopMenu(changed: () => void, notify: (notice: DesktopN
     if (accepted) refresh(threadId);
     return removing ? "Live UI contribution removed." : "Live UI contribution updated.";
   };
-  return { factory, select, remove, menu, actions, runAction, runLiveUi };
+  return { factory, select, remove, menu, actions, runAction, runLiveUi,
+    appFrames: apps.frames,
+    openApp: (threadId: string, version: number, generation: number) =>
+      apps.open(threadId, selected === threadId ? sessions.get(threadId)?.app : undefined, version, generation),
+    releaseApp: apps.release,
+    callApp: (threadId: string, url: string, name: string, args: string) => {
+      const session = sessions.get(threadId);
+      return apps.call(threadId, url, selected === threadId ? session?.app : undefined,
+        () => selected === threadId && sessions.get(threadId) === session && session?.idle() === true, name, args);
+    },
+  };
 }
