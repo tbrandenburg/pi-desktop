@@ -173,7 +173,8 @@ The demo does not execute the Pi agent or change a real desktop.*
 
 Normal Pi extensions can contribute commands in six locations, native
 keyboard shortcuts, live status, interactive text widgets in five locations,
-prompt templates and notifications. No upstream UI patches are needed.
+prompt templates, notifications and isolated HTML apps in the right sidebar.
+Local apps may use the MCP Apps view-to-host protocol with explicit extension handlers, without an MCP server. No upstream UI patches are needed.
 
 <div align="center">
 
