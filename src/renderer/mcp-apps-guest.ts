@@ -1,9 +1,9 @@
-import type { McpAppFrameInfo } from "../shared/mcp-apps.js";
+import { MCP_APP_DENIED, type McpAppFrameInfo } from "../shared/mcp-apps.js";
 
 const PROTOCOL = "2026-01-26";
-// Electron prefixes IPC rejections with the channel name; the guest only sees the reason.
-const reason = (error: unknown) => (error instanceof Error ? error.message : "Tool call failed")
-  .replace(/^Error invoking remote method '[^']*': (?:\w*Error: )?/, "");
+// Guests only ever see these fixed failures; IPC, server and main error text is dropped.
+const failure = (error: unknown) => String(error instanceof Error ? error.message : error).includes(MCP_APP_DENIED)
+  ? { code: -32001, message: "Tool not available" } : { code: -32000, message: "Request failed" };
 const record = (value: unknown): Record<string, unknown> | undefined =>
   value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : undefined;
 
@@ -45,7 +45,7 @@ export function createGuestHost(options: GuestHostOptions) {
         const name = params?.name;
         if (typeof name !== "string" || name === "") return fail(-32602, "Invalid tool name");
         try { return reply(await options.callTool(name, record(params?.arguments))); }
-        catch (error) { return fail(-32000, reason(error)); }
+        catch (error) { const { code, message: text } = failure(error); return fail(code, text); }
       }
       case "ui/notifications/size-changed": {
         const height = params?.height;

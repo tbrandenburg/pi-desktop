@@ -8,7 +8,8 @@ type Raw = Record<string, unknown>;
 const record = (value: unknown): Raw | undefined =>
   value && typeof value === "object" && !Array.isArray(value) ? value as Raw : undefined;
 const OWN = "pi-desktop-apps-";
-const TIMEOUT_MS = 30_000;
+const TIMEOUT_MS = 30_000, MAX_OWN = 8;
+const BLOCKED = "This MCP tool is only available to its app.";
 
 /** Visibility defaults to model+app per the MCP Apps specification. */
 export function toolMeta(tool: Raw): ToolMeta {
@@ -26,14 +27,20 @@ export function toolMeta(tool: Raw): ToolMeta {
  * tools/list and tools/call replies (Pi drops `_meta`), and lets the host send
  * requests over the same already-authenticated connection with its own ids.
  */
-export function wrapTransport(inner: Transport, server: string, session: AppsSession): Transport {
+export function wrapTransport(inner: Transport, server: string, session: AppsSession, hidden: (tool: string) => boolean = () => false): Transport {
   const sent = new Map<unknown, { method: string; params?: Raw }>();
   const own = new Map<string, { resolve: (value: unknown) => void; reject: (error: Error) => void }>();
   const tools = new Map<string, ToolMeta>();
   let counter = 0;
+  let deliver: ((message: Parameters<Transport["send"]>[0]) => void) | undefined;
+  const rejectOwn = (reason: string) => {
+    for (const pending of own.values()) pending.reject(new Error(reason));
+    own.clear();
+  };
   const link: AppsLink = {
-    tools,
+    tools, hidden,
     request: (method, params) => new Promise((resolve, reject) => {
+      if (own.size >= MAX_OWN) return reject(new Error("Too many pending MCP app requests"));
       const id = OWN + ++counter;
       const timer = setTimeout(() => { own.delete(id); reject(new Error("MCP app request timed out")); }, TIMEOUT_MS);
       own.set(id, {
@@ -61,7 +68,7 @@ export function wrapTransport(inner: Transport, server: string, session: AppsSes
         const item = record(tool);
         if (typeof item?.name === "string") tools.set(item.name, toolMeta(item));
       }
-    } else if (request.method === "tools/call" && typeof request.params?.name === "string") {
+    } else if (request.method === "tools/call" && typeof request.params?.name === "string" && tools.get(request.params.name)?.resourceUri) {
       session.recordResult(server, request.params.name, record(request.params.arguments) ?? {}, result);
     }
   };
@@ -70,7 +77,18 @@ export function wrapTransport(inner: Transport, server: string, session: AppsSes
     send(message, options) {
       const raw = record(message) ?? {};
       if (typeof raw.method !== "string") return inner.send(message, options);
-      if (raw.id !== undefined) sent.set(raw.id, { method: raw.method, params: record(raw.params) });
+      const name = record(raw.params)?.name;
+      // Pi-originated calls (model, codemode, nested) may not reach tools hidden from the model, whatever their Pi name.
+      if (raw.method === "tools/call" && raw.id !== undefined && typeof name === "string" && tools.has(name) && !tools.get(name)?.visibility.includes("model")) {
+        const reply = { jsonrpc: "2.0", id: raw.id, error: { code: -32602, message: BLOCKED } } as Message;
+        queueMicrotask(() => deliver?.(reply));
+        return Promise.resolve();
+      }
+      if (raw.id !== undefined) {
+        sent.set(raw.id, { method: raw.method, params: record(raw.params) });
+        // Cancelled or never-answered requests must not accumulate.
+        if (sent.size > 256) sent.delete(sent.keys().next().value);
+      }
       if (raw.method !== "initialize") return inner.send(message, options);
       const params = record(raw.params) ?? {};
       const capabilities = record(params.capabilities) ?? {};
@@ -78,12 +96,11 @@ export function wrapTransport(inner: Transport, server: string, session: AppsSes
       return inner.send({ ...raw, params: { ...params, capabilities: { ...capabilities, extensions } } } as Message, options);
     },
     async close() {
-      for (const pending of own.values()) pending.reject(new Error("MCP connection closed"));
-      own.clear();
+      rejectOwn("MCP connection closed");
       session.unlink(server, link);
       await inner.close();
     },
-    onMessage: listener => inner.onMessage(message => {
+    onMessage: listener => { deliver = listener; return inner.onMessage(message => {
       const raw = record(message) ?? {};
       const pending = typeof raw.id === "string" ? own.get(raw.id) : undefined;
       if (pending) {
@@ -94,9 +111,9 @@ export function wrapTransport(inner: Transport, server: string, session: AppsSes
       }
       if (raw.method === undefined) observe(raw);
       listener(message);
-    }),
+    }); },
     onError: listener => inner.onError(listener),
-    onClose: listener => inner.onClose(listener),
+    onClose: listener => inner.onClose(() => { rejectOwn("MCP connection closed"); listener(); }),
     ...(inner.setProtocolVersion ? { setProtocolVersion: (version: string) => inner.setProtocolVersion?.(version) } : {}),
   };
 }
@@ -109,5 +126,15 @@ export async function loadDefaultTransport(): Promise<McpTransportFactory> {
   return runtime.createDefaultTransport;
 }
 
+/** Mirrors Pi's `getMcpToolExposure` (exact name, then `*` patterns, then the server default) for the one value that matters: `hidden`. */
+export function hiddenIn(source: object): (tool: string) => boolean {
+  const config = record(source) ?? {};
+  if (config.enabled === false) return () => true;
+  const overrides = record(config.toolExposure) ?? {};
+  const patterns = Object.entries(overrides).filter(([key]) => key.includes("*"))
+    .map(([key, value]) => [new RegExp("^" + key.split("*").map(part => part.replace(/[.+?^${}()|[\]\\]/g, "\\$&")).join(".*") + "$"), value] as const);
+  return tool => (overrides[tool] ?? patterns.find(([re]) => re.test(tool))?.[1] ?? config.exposure) === "hidden";
+}
+
 export const createAppsTransportFactory = (base: McpTransportFactory, session: AppsSession): McpTransportFactory =>
-  (entry, cwd, auth) => wrapTransport(base(entry, cwd, auth), entry.name, session);
+  (entry, cwd, auth) => wrapTransport(base(entry, cwd, auth), entry.name, session, hiddenIn(entry.config));

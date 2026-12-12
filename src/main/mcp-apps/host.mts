@@ -2,6 +2,7 @@ import type { ExtensionFactory, McpTransportFactory } from "@earendil-works/pi-c
 import type { IpcMainInvokeEvent } from "electron";
 import { z } from "zod";
 import { MCP_APPS_FLAG, MCP_APPS_SCHEME } from "../../shared/mcp-apps.js";
+import { AppError, FAILED } from "./types.mjs";
 import { createFrames } from "./frames.mjs";
 import { createAppsSession, type AppsSession } from "./session.mjs";
 import { createAppsTransportFactory, loadDefaultTransport } from "./transport.mjs";
@@ -36,8 +37,6 @@ export function createAppsHost() {
       const session = createAppsSession();
       const createTransport = createAppsTransportFactory(await loadDefaultTransport(), session);
       const extension: ExtensionFactory = (pi) => {
-        pi.on("tool_call", (event) => session.hidesFromModel(event.toolName)
-          ? { block: true, reason: "This MCP tool is only available to its app." } : undefined);
         pi.on("tool_result", (event, ctx) => {
           sessions.set(ctx.sessionManager.getSessionId(), session);
           session.onToolResult(event);
@@ -64,10 +63,13 @@ export function createAppsHost() {
         });
       handle("describe", base, input => sessions.get(input.threadId)?.describe(input.toolCallId));
       handle("loadResource", base.extend({ uri: z.string().startsWith("ui://").max(2048) }).strict(), async input => {
-        const app = await session(input.threadId).readApp(input.toolCallId, input.uri);
+        const live = session(input.threadId), generation = frames.generation();
+        const app = await live.readApp(input.toolCallId, input.uri);
+        // A reload, drop or shutdown during the read must not leave a frame nobody can release.
+        if (generation !== frames.generation() || sessions.get(input.threadId) !== live) throw new AppError(FAILED);
         return { url: frames.add(input.threadId, app.html), input: app.input, result: app.result };
       });
-      handle("callTool", base.extend({ name: id, arguments: z.record(z.string(), z.unknown()).optional() }).strict(),
+      handle("callTool", base.extend({ name: id, arguments: z.record(z.string(), z.unknown()).refine(args => JSON.stringify(args).length <= 100_000, "Arguments too large").optional() }).strict(),
         input => session(input.threadId).callTool(input.toolCallId, input.name, input.arguments));
       handle("release", z.object({ threadId: id, url: z.string().max(256) }).strict(),
         input => frames.release(input.threadId, input.url));

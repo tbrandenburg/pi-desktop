@@ -1,4 +1,4 @@
-import { APP_MIME, type AppsLink, type ToolMeta } from "./types.mjs";
+import { APP_MIME, AppError, DENIED, FAILED, type AppsLink, type ToolMeta } from "./types.mjs";
 
 export interface ToolCallRecord { server: string; tool: string; uri: string; input: Record<string, unknown>; result: Record<string, unknown> }
 interface Pending { server: string; tool: string; args: string; result: Record<string, unknown> }
@@ -18,12 +18,18 @@ export function createAppsSession() {
   const links = new Map<string, AppsLink>();
   const pending: Pending[] = [];
   const calls = new Map<string, ToolCallRecord>();
-  const MAX_CALLS = 100;
+  const MAX_CALLS = 100, MAX_PENDING = 32;
+  // Detail stays main-side; the guest only ever sees fixed messages.
+  const failed = (error: unknown): never => {
+    if (error instanceof AppError) throw error;
+    console.warn("MCP app request failed", error instanceof Error ? error.message : "unknown error");
+    throw new AppError(FAILED);
+  };
   const find = (toolCallId: string) => {
     const call = calls.get(toolCallId);
-    if (!call) throw new Error("Unknown MCP app tool call");
+    if (!call) throw new AppError("Unknown MCP app tool call");
     const link = links.get(call.server);
-    if (!link) throw new Error("MCP server connection is unavailable");
+    if (!link) throw new AppError("MCP server connection is unavailable");
     return { call, link };
   };
   return {
@@ -31,24 +37,26 @@ export function createAppsSession() {
     unlink: (server: string, link: AppsLink) => { if (links.get(server) === link) links.delete(server); },
     recordResult(server: string, tool: string, args: unknown, result: Record<string, unknown>) {
       pending.push({ server, tool, args: canonical(args ?? {}), result });
-      if (pending.length > 64) pending.shift();
+      if (pending.length > MAX_PENDING) pending.shift();
     },
+    /**
+     * Binds a finished MCP call to its Pi tool call. Pi's `toolCallId` never reaches the MCP wire, so the only
+     * join key is server, tool and arguments. Exactly one finished candidate proves the match; none or several
+     * (identical concurrent calls) fail closed: no app, the stock tool card stays.
+     */
     onToolResult(event: { toolCallId: string; input: Record<string, unknown>; details?: unknown }) {
       const details = event.details as { server?: unknown; tool?: unknown } | undefined;
       const server = text(details?.server), tool = text(details?.tool);
       if (!server || !tool) return;
       const args = canonical(event.input);
-      const index = pending.findIndex(p => p.server === server && p.tool === tool && p.args === args);
-      if (index < 0) return;
-      const [match] = pending.splice(index, 1);
-      const uri = links.get(server)?.tools.get(tool)?.resourceUri;
-      if (uri && match && calls.size >= MAX_CALLS) calls.delete(calls.keys().next().value as string);
-      if (uri && match) calls.set(event.toolCallId, { server, tool, uri, input: event.input, result: publicResult(match.result) });
-    },
-    /** Pi does not read `_meta.ui.visibility`; app-only tools must stay out of the model's reach (including codemode). */
-    hidesFromModel(toolName: string) {
-      return [...links].some(([server, link]) => [...link.tools].some(([tool, meta]) =>
-        !meta.visibility.includes("model") && `mcp__${server}__${tool}`.replace(/[^A-Za-z0-9_]/g, "_") === toolName));
+      const matches = pending.filter(p => p.server === server && p.tool === tool && p.args === args);
+      for (const match of matches) pending.splice(pending.indexOf(match), 1);
+      const link = links.get(server);
+      const uri = link?.tools.get(tool)?.resourceUri;
+      const [match] = matches;
+      if (matches.length !== 1 || !match || !uri || link?.hidden(tool)) return;
+      if (calls.size >= MAX_CALLS) calls.delete(calls.keys().next().value as string);
+      calls.set(event.toolCallId, { server, tool, uri, input: event.input, result: publicResult(match.result) });
     },
     describe(toolCallId: string) {
       const call = calls.get(toolCallId);
@@ -56,20 +64,20 @@ export function createAppsSession() {
     },
     async readApp(toolCallId: string, uri: string) {
       const { call, link } = find(toolCallId);
-      if (uri !== call.uri) throw new Error("Resource was not announced by this tool call");
-      const read = await link.request("resources/read", { uri }) as { contents?: Record<string, unknown>[] };
+      if (uri !== call.uri) throw new AppError("Resource was not announced by this tool call");
+      const read = await link.request("resources/read", { uri }).catch(failed) as { contents?: Record<string, unknown>[] };
       const item = read.contents?.find(content => content.uri === uri);
-      if (item?.mimeType !== APP_MIME) throw new Error("Unsupported MCP app resource type");
+      if (item?.mimeType !== APP_MIME) throw new AppError("Unsupported MCP app resource type");
       const html = text(item.text) ?? (text(item.blob) ? Buffer.from(item.blob as string, "base64").toString("utf8") : undefined);
-      if (html === undefined) throw new Error("MCP app resource has no content");
-      if (html.length > 5_000_000) throw new Error("MCP app resource is too large");
+      if (html === undefined) throw new AppError("MCP app resource has no content");
+      if (html.length > 5_000_000) throw new AppError("MCP app resource is too large");
       return { html, input: call.input, result: call.result };
     },
     async callTool(toolCallId: string, name: string, args: Record<string, unknown> | undefined) {
       const { link } = find(toolCallId);
       const meta: ToolMeta | undefined = link.tools.get(name);
-      if (!meta?.visibility.includes("app")) throw new Error("Tool is not available to apps of this server");
-      return publicResult(await link.request("tools/call", { name, arguments: args ?? {} }) as Record<string, unknown>);
+      if (!meta?.visibility.includes("app") || link.hidden(name)) throw new AppError(DENIED);
+      return publicResult(await link.request("tools/call", { name, arguments: args ?? {} }).catch(failed) as Record<string, unknown>);
     },
     /** Full teardown (Pi session shutdown, thread deletion, app quit). Never call it for a renderer reload. */
     dispose() { calls.clear(); pending.length = 0; links.clear(); },

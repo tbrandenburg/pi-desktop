@@ -7,6 +7,7 @@ export const FRAME_CSP = "default-src 'none'; script-src 'unsafe-inline'; style-
 /** Documents for guest frames, scoped to the thread that loaded them; served until released or dropped. */
 export function createFrames() {
   const frames = new Map<string, { threadId: string; html: string }>();
+  let generation = 0;
   const tokenOf = (url: string) => {
     try {
       const parsed = new URL(url);
@@ -23,10 +24,13 @@ export function createFrames() {
       const token = tokenOf(url);
       if (token && frames.get(token)?.threadId === threadId) frames.delete(token);
     },
+    /** Bumped whenever frames are dropped, so in-flight loads can tell they went stale. */
+    generation: () => generation,
     dropThread(threadId: string) {
+      generation++;
       for (const [token, frame] of frames) if (frame.threadId === threadId) frames.delete(token);
     },
-    clear: () => frames.clear(),
+    clear: () => { generation++; frames.clear(); },
     size: () => frames.size,
     serve(url: string) {
       const token = tokenOf(url);
