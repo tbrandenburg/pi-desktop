@@ -6,15 +6,16 @@ Enable with `PI_DESKTOP_EXPERIMENTAL_MCP_APPS=1` (exact value `1`). With the fla
 
 ## Design
 
-No Pi, assistant-ui or react-pi dependency is patched. Everything uses public API of the pinned versions (Pi 1.7.0, `@assistant-ui/react` 0.15.38, `@assistant-ui/react-pi` 0.0.35).
+No Pi, assistant-ui or react-pi dependency is patched. Everything uses public API of the pinned versions (Pi 1.7.0, `@assistant-ui/react` 0.15.40, `@assistant-ui/react-pi` 0.0.36).
 
 | Concern | Mechanism |
 | --- | --- |
 | Capability negotiation | `createMcpExtension({ createTransport })` receives a wrapper around Pi's own transport. It adds `capabilities.extensions["io.modelcontextprotocol/ui"] = { mimeTypes: ["text/html;profile=mcp-app"] }` to `initialize`. Only when the flag is on. |
 | `_meta.ui` and results | The wrapper observes `tools/list` and `tools/call` replies (Pi drops `_meta`). Data stays in main-process memory per Pi session. |
-| Binding results to tool calls | A host extension factory (`tool_result` hook) matches the Pi `toolCallId` to the observed reply by server, tool and canonical arguments. |
+| Binding results to tool calls | A host extension factory (`tool_result` hook) matches the Pi `toolCallId` to the observed reply by server, tool and canonical arguments. Pi's `toolCallId` never reaches the MCP wire, so this is the only join key. Exactly one finished candidate binds; none or several (identical concurrent calls) **fail closed**: no app, the stock card stays. |
 | Resource reads and app tool calls | The wrapper sends requests with its own ids over the same, already authenticated Pi connection. Replies are intercepted and never reach Pi's client. No second connection manager, no credentials leave Pi. |
-| Model visibility | Pi ignores `_meta.ui.visibility`. A `tool_call` hook blocks model/codemode calls to tools whose visibility lacks `model`. |
+| Model visibility | Pi ignores `_meta.ui.visibility`. The transport wrapper answers any Pi-originated `tools/call` (model, codemode, nested) for a tool whose visibility lacks `model` with a JSON-RPC error and never forwards it. Enforcement is by MCP tool name, so Pi's sanitized and collision-hashed tool names are irrelevant. |
+| Pi exposure | App calls and app binding fail closed for tools Pi hides: server `enabled: false`, `exposure: hidden`, or a matching `toolExposure` entry (exact, then `*` patterns, as Pi resolves them). |
 | Rendering | `ThreadComponents.ToolFallback` and `ToolGroup` overrides (host glue in `src/renderer/mcp-apps*.tsx`, upstream directory untouched). The stock `ToolFallback` is always rendered; the app appears above it only when available. Groups are kept open because collapsed groups unmount their children. |
 
 The Pi default transport factory is not exported. `loadDefaultTransport` imports `dist/extensions/mcp/runtime.js` by file URL relative to the resolved package entry. This is fragile by design and fails closed: if it cannot load, the session uses the stock MCP extension and logs a warning.
@@ -35,18 +36,38 @@ Rejected options: patching `@earendil-works/pi-coding-agent` or react-pi with `p
 
 ## Known limits
 
-- **Guest-initiated app tool calls bypass Pi's `tool_call` permission hooks.** They are mediated only by the host rules (same server, `app` visibility, announced `ui://` URI). This must be addressed upstream before any production use.
-- Teardown semantics: a renderer reload or crash drops only frames; a session's links and calls are released only on Pi `session_shutdown`, thread deletion or app quit.
-
-- Apps render for live turns in the running session. Reopened sessions show the stock tool card (captured results are in memory).
-- Pi permission and `tool_call` hooks apply to model-initiated calls. App-initiated calls are mediated by the host rules above and do not pass through Pi's tool pipeline; Pi's server `hidden` exposure setting is not consulted for them.
-- Visibility blocking matches the sanitized `mcp__<server>__<tool>` name; collision-hashed names are not matched.
+- **Guest-initiated app tool calls bypass Pi's `tool_call` permission hooks.** They are mediated only by the host rules (same server, `app` visibility, announced `ui://` URI, Pi `hidden`/disabled fail-closed) and must be addressed upstream before any production use. Investigated: Pi's only public route through its tool pipeline is `ExtensionToolContext.executeTool()`, which exists solely inside a running tool's `execute()` and needs a parent tool call id plus an assistant message. A host cannot call it on behalf of a guest after the turn, so there is no public API to route a host-initiated call through hooks, permissions or project trust. Guest tool calls therefore stay a documented limit of this opt-in experiment.
+- Result binding fails closed (no app) for identical concurrent calls and for calls whose `tool_result` lacks `details.server`/`details.tool`. A stale unmatched entry (a call that never produced a `tool_result`) can make a later identical call ambiguous until the bounded buffer (32) evicts it; the effect is a missing app, never wrong data.
+- Guests see only fixed errors: `-32001 Tool not available`, `-32000 Request failed`, `-32602 Invalid tool name`. Detail is logged main-side without secrets.
+- Teardown semantics: a renderer reload or crash drops only frames; a session's links and calls are released only on Pi `session_shutdown`, thread deletion or app quit. A load in flight across a reload, drop or shutdown is discarded (frame generation guard).
+- Apps render for live turns in the running session. Reopened sessions show the stock tool card (captured results are in memory, at most 100 per session).
+- Host-initiated requests are capped at 8 pending per connection with a 30 s timeout; all are rejected when the connection closes.
+- Pi still declares `app`-only tools to the model when their exposure is `direct` or `deferred`; calls to them are blocked at the transport.
 - No fullscreen/pip, `ui/message`, `ui/update-model-context`, `ui/open-link` or `resources/read` for guests.
 
-## Upstream requirement before production
+## Review findings and evidence
 
-Pi must expose MCP `_meta` and a host-visible connection/capability option, and honor `_meta.ui.visibility`; react-pi must project `mcp.app` onto tool-call parts; assistant-ui needs a sandbox host usable from non-http origins. Until then this stays an opt-in experiment.
+| Finding | Severity | Status | Evidence |
+| --- | --- | --- | --- |
+| Renderer reload disposed live sessions | High | Fixed | `host.test.mts` "given a renderer reload ..."; E2E reload scenario |
+| Guest calls skip Pi `tool_call` hooks / hidden exposure | Medium | Hidden/disabled fail closed; hooks bypass documented, upstream blocker | `session.test.mts` "hidden or disabled tool", `transport.test.mts` "Pi exposure config" |
+| Result correlation could swap identical concurrent calls | Medium | Fail closed | `session.test.mts` "identical concurrent calls", "out-of-order completions", "stale unmatched results" |
+| Unbounded own requests / stale pending | Medium | Capped, rejected on close | `transport.test.mts` "too many concurrent host requests" |
+| Guest saw verbatim errors | Low | Fixed | `mcp-apps-guest.test.ts`, `session.test.mts` "failing server" |
+| Collision-hashed names not matched by visibility blocking | Low | Fixed by moving enforcement to the MCP wire | `transport.test.mts` "Pi-originated call to an app-only tool"; E2E `E2E_MCP_APP_HIDDEN` |
+| Stale async load recreating frames after reload/drop | Low | Fixed | `host.test.mts` "load in flight ..." |
+| Stale toolCallId / foreign thread | Low | Verified | `host.test.mts` "released or dropped thread", "another thread's tool call id" |
+| Missing renderer-reload E2E | Low | Added | `scripts/e2e/mcp-apps.mjs` (reload section) |
+| Apps only for live turns | Low | Remaining, by design | see limits |
+
+## Upstream blockers before production
+
+- Pi: expose MCP `_meta` and a host capability option on its MCP client; route host-initiated MCP tool calls through the tool pipeline (hooks, permissions, project trust, exposure); honor `_meta.ui.visibility` natively; export the default transport factory; carry Pi's `toolCallId` (or the JSON-RPC id) on MCP results so hosts need no argument-based correlation.
+- `@assistant-ui/react-pi`: project `mcp.app` onto tool-call parts, or accept host-supplied app metadata. Related, context only: assistant-ui issue #11300 and PR #11301 (host-resolved MCP app metadata for runtime-independent rendering).
+- `@assistant-ui/react`: a sandbox host usable without an `http(s)` parent origin.
+
+Until then this stays an opt-in experiment, not production-ready.
 
 ## Tests
 
-Unit tests co-located under `src/main/mcp-apps`, `src/renderer/mcp-apps-guest.test.ts`, `src/preload/index.test.mts`. Packaged E2E: `npm run test:e2e:mcp-apps` (after `npm run pack`; same Xvfb requirements as [packaged E2E](packaged-e2e.md)). It covers flag-off behavior, inline render, interaction, negative guest probe, unauthorized and cross-thread/cross-workspace bridge calls, fallback on a failing app, and teardown on thread switch and deletion.
+Unit tests co-located under `src/main/mcp-apps`, `src/renderer/mcp-apps-guest.test.ts`, `src/preload/index.test.mts`. Packaged E2E: `npm run test:e2e:mcp-apps` (after `npm run pack`; same Xvfb requirements as [packaged E2E](packaged-e2e.md)). It covers flag-off behavior, inline render, interaction, negative guest probe, unauthorized and cross-thread/cross-workspace bridge calls, fallback on a failing app, a renderer reload (frames gone, app-only tool still blocked for the model, a new app still works), and teardown on thread switch and deletion.
