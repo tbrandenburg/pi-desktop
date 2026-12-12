@@ -1,6 +1,6 @@
 import { useLayoutEffect, useRef, useState } from "react";
 import { createGuestHost } from "./app-guest";
-import { createFrameTransport } from "./app-frame-transport";
+import { createFrameTransport, transportLimit } from "./app-frame-transport";
 
 type HostOptions = Pick<Parameters<typeof createGuestHost>[0], "hasTools" | "callTool" | "maxArgs" | "concurrent" | "onInitialized">;
 
@@ -21,7 +21,7 @@ export function GuestFrame({ url, title, slot, className, initialHeight, onFail,
     const guest = createGuestHost({
       ...latest.current.host,
       theme: document.documentElement.classList.contains("dark") ? "dark" : "light",
-      transport: createFrameTransport(target),
+      transport: createFrameTransport(target, window, transportLimit(latest.current.host.maxArgs)),
       resize: setHeight,
     });
     // Listen before loading the guest; the SDK owns handshake and teardown.

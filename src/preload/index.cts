@@ -6,7 +6,7 @@ import type { McpAppsBridge } from "../shared/mcp-apps.js" with { "resolution-mo
 const mcpApps: McpAppsBridge | undefined = process.argv.includes("--pi-desktop-experimental-mcp-apps") ? {
   describe: (threadId, toolCallId) => ipcRenderer.invoke("pi:mcpApps:describe", { threadId, toolCallId }),
   loadResource: (threadId, toolCallId, uri) => ipcRenderer.invoke("pi:mcpApps:loadResource", { threadId, toolCallId, uri }),
-  callTool: (threadId, toolCallId, name, args) => ipcRenderer.invoke("pi:mcpApps:callTool", { threadId, toolCallId, name, arguments: args }),
+  callTool: (threadId, toolCallId, url, name, args) => ipcRenderer.invoke("pi:mcpApps:callTool", { threadId, toolCallId, url, name, arguments: args }),
   release: (threadId, url) => ipcRenderer.invoke("pi:mcpApps:release", { threadId, url }),
 } : undefined;
 

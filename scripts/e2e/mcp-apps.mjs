@@ -107,6 +107,7 @@ try {
   assert.equal(await guest.locator("#probe").innerText(), "pi=undefined;require=undefined;process=undefined;origin=null;parent=blocked");
   await shot("interaction");
 
+  const leaseUrl = await iframe.getAttribute("src");
   // Narrow bridge: unauthorized, cross-thread and malformed requests are rejected with explicit errors.
   const [thread] = await page.evaluate(() => window.pi.client.listThreads());
   const callId = await page.evaluate(async id => {
@@ -114,14 +115,14 @@ try {
     return JSON.stringify(snapshot).match(/mcp-app-\d+/)[0];
   }, thread.id);
   const bridge = (method, ...args) => page.evaluate(([m, a]) => window.pi.mcpApps[m](...a), [method, args]);
-  await rejects(bridge("callTool", thread.id, callId, "model_only", {}), /not available to apps/);
-  await rejects(bridge("callTool", thread.id, callId, "not_a_tool", {}), /not available to apps/);
-  await rejects(bridge("callTool", thread.id, callId, "show", {}), /not available to apps/); // implicit visibility is refused
-  await rejects(bridge("callTool", thread.id, "unknown-call", "bump", {}), /Unknown MCP app tool call/);
+  await rejects(bridge("callTool", thread.id, callId, leaseUrl, "model_only", {}), /not available to apps/);
+  await rejects(bridge("callTool", thread.id, callId, leaseUrl, "not_a_tool", {}), /not available to apps/);
+  await rejects(bridge("callTool", thread.id, callId, leaseUrl, "show", {}), /not available to apps/); // implicit visibility is refused
+  await rejects(bridge("callTool", thread.id, "unknown-call", leaseUrl, "bump", {}), /not available to apps/);
   await rejects(bridge("loadResource", thread.id, callId, "ui://appdemo/other"), /not announced/);
   await rejects(bridge("loadResource", thread.id, callId, "file:///etc/passwd"), /ui:\/\//);
   const created = await page.evaluate(() => window.pi.client.createThread());
-  await rejects(bridge("callTool", created.metadata.id, callId, "bump", {}), /No MCP app for this thread/);
+  await rejects(bridge("callTool", created.metadata.id, callId, leaseUrl, "bump", {}), /No MCP app for this thread/);
   await rejects(bridge("describe", "not-a-thread", callId), /Thread not in selected workspace/);
 
   // Restrictive isolation and teardown on thread switch.

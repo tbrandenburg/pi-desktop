@@ -14,7 +14,8 @@ interface Deps { ipc: IpcLike; assertSender(event: IpcMainInvokeEvent): void; ow
 
 /** Experimental, flag-gated MCP Apps host state. Never constructed when the flag is off. */
 export function createAppsHost() {
-  const frames = createFrames();
+  type Lease = { toolCallId: string; session: AppsSession };
+  const frames = createFrames<Lease>();
   const sessions = new Map<string, AppsSession>();
   // A late shutdown of a replaced same-id session must not clear its live successor.
   const drop = (threadId: string, closing?: AppsSession) => {
@@ -40,13 +41,16 @@ export function createAppsHost() {
     async session(): Promise<{ createTransport: McpTransportFactory; extension: ExtensionFactory }> {
       const session = createAppsSession();
       const createTransport = createAppsTransportFactory(await loadDefaultTransport(), session);
+      let closed = false;
       const extension: ExtensionFactory = (pi) => {
         pi.on("tool_result", (event, ctx) => {
+          // A late event of a shut-down session must not re-register it, least of all over a live successor.
+          if (closed) return;
           sessions.set(ctx.sessionManager.getSessionId(), session);
           session.onToolResult(event);
         });
         pi.on("agent_end", () => session.clearPending());
-        pi.on("session_shutdown", (_event, ctx) => { drop(ctx.sessionManager.getSessionId(), session); });
+        pi.on("session_shutdown", (_event, ctx) => { closed = true; drop(ctx.sessionManager.getSessionId(), session); });
       };
       return { createTransport, extension };
     },
@@ -72,14 +76,21 @@ export function createAppsHost() {
         const app = await live.readApp(input.toolCallId, input.uri);
         // A reload, or a drop of this thread, during the read must not leave a frame nobody can release.
         if (generation !== frames.generation() || sessions.get(input.threadId) !== live) throw new AppError(FAILED);
-        return { url: frames.add(input.threadId, app.html), input: app.input, result: app.result };
+        return { url: frames.add(input.threadId, app.html, { toolCallId: input.toolCallId, session: live }), input: app.input, result: app.result };
       });
-      handle("callTool", base.extend({ name: id, arguments: z.record(z.string(), z.unknown()).refine(args => JSON.stringify(args).length <= 100_000, "Arguments too large").optional() }).strict(),
-        input => {
+      // The exact lease (thread, tool call, live session, still mounted) must hold before and after the call.
+      handle("callTool", base.extend({ url: z.string().max(256), name: id, arguments: z.record(z.string(), z.unknown()).refine(args => JSON.stringify(args).length <= 100_000, "Arguments too large").optional() }).strict(),
+        async input => {
           const live = session(input.threadId);
-          // Without a mounted MCP frame of this thread (revoked, reloaded, left) there is no caller.
-          if (!frames.has(input.threadId)) throw new AppError(MCP_APP_DENIED);
-          return live.callTool(input.toolCallId, input.name, input.arguments);
+          const lease = frames.lookup(input.url);
+          const current = () => lease && frames.lookup(input.url) === lease && lease.threadId === input.threadId &&
+            lease.owner?.toolCallId === input.toolCallId && lease.owner.session === live && sessions.get(input.threadId) === live;
+          if (!current()) throw new AppError(MCP_APP_DENIED);
+          const result = await live.callTool(input.toolCallId, input.name, input.arguments).catch((error: unknown) => {
+            throw current() ? error : new AppError(MCP_APP_DENIED);
+          });
+          if (!current()) throw new AppError(MCP_APP_DENIED);
+          return result;
         });
       handle("release", z.object({ threadId: id, url: z.string().max(256) }).strict(),
         input => frames.release(input.threadId, input.url));

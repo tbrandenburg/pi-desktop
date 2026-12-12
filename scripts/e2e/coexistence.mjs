@@ -152,7 +152,8 @@ try {
   const ipc = (name, ...args) => page.evaluate(([n, a]) => window.pi[n](...a).then(() => "resolved", e => String(e)), [name, args]);
   assert.match(await ipc("callNativeAppTool", thread.id, mcp.url, "refresh", '{"days":7}'), /Tool not available/);
   assert.match(await ipc("callNativeAppTool", thread.id, mcp.url, "bump", "{}"), /Tool not available/);
-  assert.match(await page.evaluate(([id, call]) => window.pi.mcpApps.callTool(id, call, "refresh", { days: 7 }).then(() => "resolved", e => String(e)), [thread.id, callId]), /not available to apps/);
+  assert.match(await page.evaluate(([id, call, url]) => window.pi.mcpApps.callTool(id, call, url, "refresh", { days: 7 }).then(() => "resolved", e => String(e)), [thread.id, callId, mcp.url]), /not available to apps/);
+  assert.match(await page.evaluate(([id, call, url]) => window.pi.mcpApps.callTool(id, call, url, "bump", {}).then(() => "resolved", e => String(e)), [thread.id, callId, native.url]), /not available to apps/, "A native lease must not authorize MCP calls");
   await ipc("releaseNativeApp", thread.id, mcp.url);
   await page.evaluate(([id, url]) => window.pi.mcpApps.release(id, url), [thread.id, native.url]);
   assert.equal(await lease(native.url), 200, "An MCP release must not revoke a native lease");
@@ -189,7 +190,7 @@ try {
   assert.equal(await refresh(second.guest), 43, "A fresh session must not inherit the first thread's native state");
   const threads = await page.evaluate(() => window.pi.client.listThreads());
   const other = threads.find(item => item.id !== thread.id);
-  assert.match(await page.evaluate(([id, call]) => window.pi.mcpApps.callTool(id, call, "bump", {}).then(() => "resolved", e => String(e)), [other.id, callId]), /No MCP app for this thread/);
+  assert.match(await page.evaluate(([id, call, url]) => window.pi.mcpApps.callTool(id, call, url, "bump", {}).then(() => "resolved", e => String(e)), [other.id, callId, mcp.url]), /No MCP app for this thread/);
   assert.equal(await page.evaluate(([id, call]) => window.pi.mcpApps.describe(id, call), [other.id, callId]), undefined);
   await shot("05-second-thread");
 
@@ -212,6 +213,22 @@ try {
   assert.equal(await lease(after.native.url), 200);
   assert.equal(await lease(after.mcp.url), 200);
   await shot("06-after-reload");
+
+  // Two MCP apps in one thread: exact leases, so releasing one affects neither the other's calls nor its own siblings.
+  await prompt("E2E_MCP_APP second", "MCP app yes verified.");
+  await idle();
+  await page.waitForFunction(() => document.querySelectorAll('[data-slot="mcp-app-frame"]').length === 2, undefined, { timeout });
+  const [urlOne, urlTwo] = await mcpFrame(page).evaluateAll(frames => frames.map(frame => frame.getAttribute("src")));
+  const ids = await page.evaluate(async id => [...new Set(JSON.stringify(await window.pi.client.getThread(id)).match(/mcp-app-\d+/g))], thread.id);
+  assert.equal(ids.length, 2);
+  const call = (toolCallId, url) => page.evaluate(([id, tc, u]) => window.pi.mcpApps.callTool(id, tc, u, "bump", {}).then(() => "ok", e => String(e)), [thread.id, toolCallId, url]);
+  assert.equal(await call(ids[0], urlOne), "ok");
+  assert.equal(await call(ids[1], urlTwo), "ok");
+  assert.match(await call(ids[1], urlOne), /not available to apps/, "A frame cannot act under the other app's tool call");
+  await page.evaluate(([id, u]) => window.pi.mcpApps.release(id, u), [thread.id, urlTwo]);
+  assert.match(await call(ids[1], urlTwo), /not available to apps/, "A released lease can no longer call");
+  assert.equal(await call(ids[0], urlOne), "ok", "The sibling lease is unaffected");
+  assert.equal(await lease(urlOne), 200);
 
   // Deleting the thread tears both down; the other thread is untouched.
   await page.evaluate(id => window.pi.client.deleteThread(id), thread.id);

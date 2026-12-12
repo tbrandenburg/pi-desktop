@@ -35,6 +35,18 @@ it("revokes a navigated document by URL regardless of thread and leaves unrelate
   expect(frames.generation()).toBe(generation);
   frames.revoke("file:///etc/passwd");
   frames.revoke(url);
-  expect(frames.has("first")).toBe(true);
-  expect(frames.has("other")).toBe(false);
+  expect(frames.lookup(keep)?.threadId).toBe("first");
+  expect(frames.lookup(url)).toBeUndefined();
+});
+
+it("binds an opaque owner to the exact lease and forgets it with the lease", () => {
+  const frames = createFrames<{ call: string }>();
+  const owner = { call: "one" };
+  const url = frames.add("t", "<p>x</p>", owner);
+  const record = frames.lookup(url);
+  expect(record?.owner).toBe(owner);
+  expect(frames.lookup(url)).toBe(record);
+  expect(frames.lookup("file:///etc/passwd")).toBeUndefined();
+  frames.release("t", url);
+  expect(frames.lookup(url)).toBeUndefined();
 });

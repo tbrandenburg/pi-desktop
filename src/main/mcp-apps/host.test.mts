@@ -20,8 +20,12 @@ const setup = (allowed = "thread-1") => {
   });
   session.recordResult("demo", "show", {}, { content: [] });
   session.onToolResult({ toolCallId: "call-1", input: {}, details: { server: "demo", tool: "show" } });
+  session.recordResult("demo", "show", {}, { content: [] });
+  session.onToolResult({ toolCallId: "call-2", input: {}, details: { server: "demo", tool: "show" } });
   host.sessions.set("thread-1", session);
-  return { host, call, assertSender, owned };
+  const mount = async (toolCallId = "call-1", threadId = "thread-1") =>
+    (await call("loadResource", { threadId, toolCallId, uri: "ui://demo/a" }) as { url: string }).url;
+  return { host, call, assertSender, owned, mount, session };
 };
 
 it("given the flag when read from the environment then only the exact value 1 enables the host", () => {
@@ -34,29 +38,30 @@ it("given an authorized thread when an app is loaded then a frame url is issued 
   expect(await call("describe", { threadId: "thread-1", toolCallId: "call-1" })).toEqual({ resourceUri: "ui://demo/a" });
   const loaded = await call("loadResource", { threadId: "thread-1", toolCallId: "call-1", uri: "ui://demo/a" }) as { url: string };
   expect(await host.frames.serve(loaded.url).text()).toBe("<p>app</p>");
-  expect(await call("callTool", { threadId: "thread-1", toolCallId: "call-1", name: "bump" })).toEqual({ content: [] });
+  expect(await call("callTool", { threadId: "thread-1", toolCallId: "call-1", url: loaded.url, name: "bump" })).toEqual({ content: [] });
   await call("release", { threadId: "thread-1", url: loaded.url });
   expect(host.frames.serve(loaded.url).status).toBe(404);
 });
 
 it("given untrusted senders, foreign threads or malformed input when requested then each is rejected before any effect", async () => {
-  const { host, call, owned } = setup();
+  const { host, call, owned, mount } = setup();
   const good = { threadId: "thread-1", toolCallId: "call-1" };
   await expect(call("describe", good, { bad: true })).rejects.toThrow("Untrusted IPC sender");
   expect(owned).not.toHaveBeenCalled();
   await expect(call("describe", { ...good, threadId: "thread-2" })).rejects.toThrow("Thread not in selected workspace");
-  await expect(call("callTool", { ...good, threadId: "thread-2", name: "bump" })).rejects.toThrow("Thread not in selected workspace");
+  await expect(call("callTool", { ...good, threadId: "thread-2", url: "pi-desktop-app://x/", name: "bump" })).rejects.toThrow("Thread not in selected workspace");
   await expect(call("loadResource", { ...good, uri: "file:///etc/passwd" })).rejects.toThrow();
   await expect(call("loadResource", { ...good, uri: "ui://demo/a", serverId: "other" })).rejects.toThrow();
-  await expect(call("callTool", { ...good, name: "" })).rejects.toThrow();
-  await expect(call("callTool", { ...good, name: "show" , arguments: "x" })).rejects.toThrow();
-  await expect(call("callTool", { ...good, name: "unknown" })).rejects.toThrow("not available to apps");
+  await expect(call("callTool", { ...good, url: "pi-desktop-app://x/", name: "" })).rejects.toThrow();
+  await expect(call("callTool", { ...good, url: "pi-desktop-app://x/", name: "show", arguments: "x" })).rejects.toThrow();
+  await expect(call("callTool", { ...good, url: "pi-desktop-app://unknown/", name: "bump" })).rejects.toThrow("not available to apps");
   expect(host.frames.size()).toBe(0);
+  await expect(call("callTool", { ...good, url: await mount(), name: "unknown" })).rejects.toThrow("not available to apps");
 });
 
 it("given a thread without app state when used then it fails explicitly, and drop or clear tears everything down", async () => {
   const { host, call } = setup("thread-2");
-  await expect(call("callTool", { threadId: "thread-2", toolCallId: "call-1", name: "bump" })).rejects.toThrow("No MCP app for this thread");
+  await expect(call("callTool", { threadId: "thread-2", toolCallId: "call-1", url: "pi-desktop-app://x/", name: "bump" })).rejects.toThrow("No MCP app for this thread");
   expect(await call("describe", { threadId: "thread-2", toolCallId: "call-1" })).toBeUndefined();
   const { host: other, call: callOther } = setup();
   const { url } = await callOther("loadResource", { threadId: "thread-1", toolCallId: "call-1", uri: "ui://demo/a" }) as { url: string };
@@ -71,24 +76,57 @@ it("given a thread without app state when used then it fails explicitly, and dro
   expect(host.sessions.size).toBe(1);
 });
 
-it("given a renderer reload when frames are cleared then live sessions keep links, visibility rules and app tool calls", async () => {
-  const { host, call } = setup();
-  const { url } = await call("loadResource", { threadId: "thread-1", toolCallId: "call-1", uri: "ui://demo/a" }) as { url: string };
+it("given a renderer reload when frames are cleared then live sessions keep links but the old lease can no longer call", async () => {
+  const { host, call, mount } = setup();
+  const url = await mount();
   host.clearFrames();
   expect(host.frames.serve(url).status).toBe(404);
   const bump = { threadId: "thread-1", toolCallId: "call-1", name: "bump" };
-  await expect(call("callTool", bump)).rejects.toThrow("not available to apps");
-  await call("loadResource", { threadId: "thread-1", toolCallId: "call-1", uri: "ui://demo/a" });
-  expect(await call("callTool", bump)).toEqual({ content: [] });
+  await expect(call("callTool", { ...bump, url })).rejects.toThrow("not available to apps");
+  expect(await call("callTool", { ...bump, url: await mount() })).toEqual({ content: [] });
 });
 
-it("given a revoked or released lease when the app calls a tool then the call is refused", async () => {
-  const { host, call } = setup();
-  const bump = { threadId: "thread-1", toolCallId: "call-1", name: "bump" };
-  const { url } = await call("loadResource", { threadId: "thread-1", toolCallId: "call-1", uri: "ui://demo/a" }) as { url: string };
-  expect(await call("callTool", bump)).toEqual({ content: [] });
-  host.frames.revoke(url);
-  await expect(call("callTool", bump)).rejects.toThrow("not available to apps");
+it("given two apps in one thread when one lease is revoked or released then only its calls and pending results are refused", async () => {
+  const { host, call, mount, session } = setup();
+  const [one, two] = [await mount("call-1"), await mount("call-2")];
+  const bump = (toolCallId: string, url: string) => ({ threadId: "thread-1", toolCallId, url, name: "bump" });
+  expect(await call("callTool", bump("call-1", one))).toEqual({ content: [] });
+  expect(await call("callTool", bump("call-2", two))).toEqual({ content: [] });
+  // A frame cannot act under the other app's tool call id.
+  await expect(call("callTool", bump("call-2", one))).rejects.toThrow("not available to apps");
+  await expect(call("callTool", bump("call-1", two))).rejects.toThrow("not available to apps");
+  // A pending call of app one is discarded when only its lease goes; app two is untouched.
+  const real = session.callTool.bind(session);
+  let finish!: () => void;
+  session.callTool = async (...args) => { await new Promise<void>(resolve => { finish = resolve; }); return real(...args); };
+  const pending = call("callTool", bump("call-1", one));
+  await vi.waitFor(() => expect(finish).toBeTypeOf("function"));
+  host.frames.revoke(one);
+  finish();
+  await expect(pending).rejects.toThrow("not available to apps");
+  session.callTool = real;
+  await expect(call("callTool", bump("call-1", one))).rejects.toThrow("not available to apps");
+  expect(await call("callTool", bump("call-2", two))).toEqual({ content: [] });
+  await call("release", { threadId: "thread-1", url: two });
+  await expect(call("callTool", bump("call-2", two))).rejects.toThrow("not available to apps");
+});
+
+it("given a call in flight when the session is replaced, the thread deleted, the renderer reloaded or the app shut down then its result is discarded", async () => {
+  for (const event of ["replace", "delete", "reload", "shutdown"] as const) {
+    const { host, call, mount, session } = setup();
+    const url = await mount();
+    const real = session.callTool.bind(session);
+    let finish!: () => void;
+    session.callTool = async (...args) => { await new Promise<void>(resolve => { finish = resolve; }); return real(...args); };
+    const pending = call("callTool", { threadId: "thread-1", toolCallId: "call-1", url, name: "bump" });
+    await vi.waitFor(() => expect(finish).toBeTypeOf("function"));
+    if (event === "replace") host.sessions.set("thread-1", createAppsSession());
+    else if (event === "delete") host.drop("thread-1");
+    else if (event === "reload") host.clearFrames();
+    else host.shutdown();
+    finish();
+    await expect(pending).rejects.toThrow("not available to apps");
+  }
 });
 
 it("given a load in flight on one thread when another thread is dropped then the unrelated load still completes", async () => {
@@ -127,6 +165,8 @@ it("given a late shutdown of a replaced same-id session when it fires then the l
   old.get("session_shutdown")!({}, ctx);
   expect(host.sessions.get("same")).toBe(live);
   expect(host.frames.serve(url).status).toBe(200);
+  old.get("tool_result")!(event, ctx);
+  expect(host.sessions.get("same")).toBe(live);
   fresh.get("session_shutdown")!({}, ctx);
   expect(host.sessions.has("same")).toBe(false);
   expect(host.frames.serve(url).status).toBe(404);
@@ -136,9 +176,10 @@ it("given an authorized thread when another thread's tool call id is used then i
   const { host, call } = setup();
   host.sessions.set("thread-2", createAppsSession());
   const owned2 = setup("thread-2");
-  owned2.host.sessions.set("thread-2", createAppsSession());
-  owned2.host.frames.add("thread-2", "<p>x</p>");
-  await expect(owned2.call("callTool", { threadId: "thread-2", toolCallId: "call-1", name: "bump" })).rejects.toThrow("Unknown MCP app tool call");
+  const foreign = createAppsSession();
+  owned2.host.sessions.set("thread-2", foreign);
+  const url = owned2.host.frames.add("thread-2", "<p>x</p>", { toolCallId: "call-1", session: foreign });
+  await expect(owned2.call("callTool", { threadId: "thread-2", toolCallId: "call-1", url, name: "bump" })).rejects.toThrow("Unknown MCP app tool call");
   await expect(call("loadResource", { threadId: "thread-2", toolCallId: "call-1", uri: "ui://demo/a" })).rejects.toThrow("Thread not in selected workspace");
 });
 
@@ -162,14 +203,14 @@ it("given a released or dropped thread when its old tool call id is used then re
   const { host, call } = setup();
   host.drop("thread-1");
   await expect(call("loadResource", { threadId: "thread-1", toolCallId: "call-1", uri: "ui://demo/a" })).rejects.toThrow("No MCP app for this thread");
-  await expect(call("callTool", { threadId: "thread-1", toolCallId: "call-1", name: "bump" })).rejects.toThrow("No MCP app for this thread");
+  await expect(call("callTool", { threadId: "thread-1", toolCallId: "call-1", url: "pi-desktop-app://x/", name: "bump" })).rejects.toThrow("No MCP app for this thread");
 });
 
 it("given oversized tool arguments from a guest when forwarded then the bridge rejects them before the server", async () => {
-  const { host, call } = setup();
-  host.frames.add("thread-1", "<p>x</p>");
-  await expect(call("callTool", { threadId: "thread-1", toolCallId: "call-1", name: "bump", arguments: { big: "x".repeat(100_001) } })).rejects.toThrow("Arguments too large");
-  expect(await call("callTool", { threadId: "thread-1", toolCallId: "call-1", name: "bump", arguments: { ok: "x".repeat(1000) } })).toEqual({ content: [] });
+  const { call, mount } = setup();
+  const url = await mount();
+  await expect(call("callTool", { threadId: "thread-1", toolCallId: "call-1", url, name: "bump", arguments: { big: "x".repeat(100_001) } })).rejects.toThrow("Arguments too large");
+  expect(await call("callTool", { threadId: "thread-1", toolCallId: "call-1", url, name: "bump", arguments: { ok: "x".repeat(1000) } })).toEqual({ content: [] });
 });
 
 it("given the Pi extension when registered then it hooks results, agent end and session shutdown", async () => {

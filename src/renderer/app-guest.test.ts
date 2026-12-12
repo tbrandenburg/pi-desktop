@@ -2,7 +2,7 @@ import { expect, it, vi } from "vitest";
 import "./app-bridge-config";
 import { JSONRPCMessageSchema } from "@modelcontextprotocol/core";
 import { createGuestHost } from "./app-guest";
-import { createFrameTransport, type FrameTransport } from "./app-frame-transport";
+import { createFrameTransport, transportLimit, type FrameTransport } from "./app-frame-transport";
 
 const drain = () => new Promise<void>(resolve => {
   const channel = new MessageChannel();
@@ -106,6 +106,8 @@ it("frame transport accepts only the current opaque source and strips private er
   receive(target, "null", { nonsense: true });
   receive(target, "null", { ...data, params: { large: "x".repeat(65537) } });
   expect(onmessage).not.toHaveBeenCalled();
+  expect(target.postMessage).toHaveBeenCalledExactlyOnceWith({ jsonrpc: "2.0", id: 1, error: { code: -32602, message: "Invalid arguments" } }, "*");
+  vi.mocked(target.postMessage).mockClear();
   receive(target, "null", data);
   expect(onmessage).toHaveBeenCalledExactlyOnceWith(data);
   await transport.send({ jsonrpc: "2.0", id: 1, error: { code: -32603, message: "secret", data: { private: true } } });
@@ -139,5 +141,45 @@ it("conversation mode: delivers context once after the handshake, allows bounded
     expect(await f.reply(2)).toHaveProperty("result");
     f.call(5, { v: "x".repeat(40_001) });
     expect(await f.reply(5)).toMatchObject({ error: { code: -32602, message: "Invalid arguments" } });
+  } finally { await f.host.close(); }
+});
+
+it("transport cap leaves room for the envelope of the largest accepted argument payload, and over-limit requests get a reply", async () => {
+  expect(transportLimit()).toBe(64 * 1024);
+  for (const maxArgs of [16384, 100_000]) {
+    const limit = transportLimit(maxArgs);
+    expect(limit).toBeGreaterThanOrEqual(maxArgs + 1024);
+    let listener: ((e: MessageEvent) => void) | undefined;
+    const host = { addEventListener: (_t: string, fn: (e: MessageEvent) => void) => { listener = fn; }, removeEventListener: vi.fn() } as unknown as Window;
+    const target = { postMessage: vi.fn() } as unknown as Window;
+    const transport = createFrameTransport(target, host, limit);
+    const onmessage = vi.fn();
+    transport.onmessage = onmessage;
+    await transport.start();
+    // Arguments exactly at the handler limit, with a worst-case name and a large id, in a real envelope.
+    const filler = (n: number) => ({ v: "\"".repeat(Math.floor((n - 8) / 2)) });
+    const args = filler(maxArgs);
+    expect(JSON.stringify(args).length).toBeLessThanOrEqual(maxArgs);
+    const message = (a: unknown) => ({ jsonrpc: "2.0", id: 1_000_000_000, method: "tools/call", params: { name: "n".repeat(128), arguments: a } });
+    listener?.({ source: target, origin: "null", data: message(args) } as MessageEvent);
+    expect(onmessage).toHaveBeenCalledOnce();
+    listener?.({ source: target, origin: "null", data: message({ v: "x".repeat(limit) }) } as MessageEvent);
+    expect(onmessage).toHaveBeenCalledOnce();
+    expect(target.postMessage).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ id: 1_000_000_000, error: expect.objectContaining({ message: "Invalid arguments" }) }), "*");
+  }
+});
+
+it("an argument payload at the MCP limit passes the guest host; just over gets a generic reply", async () => {
+  const callTool = vi.fn(async (_name: string, _args: string): Promise<Record<string, unknown>> => ({ content: [] }));
+  const f = fixture(true, callTool, { maxArgs: 100_000, concurrent: 8 });
+  try {
+    await f.initialize();
+    const fit = { v: "x".repeat(100_000 - 8) };
+    expect(JSON.stringify(fit).length).toBe(100_000);
+    f.call(2, fit);
+    expect(await f.reply(2)).toHaveProperty("result");
+    f.call(3, { v: "x".repeat(100_000 - 7) });
+    expect(await f.reply(3)).toMatchObject({ error: { code: -32602, message: "Invalid arguments" } });
+    expect(callTool).toHaveBeenCalledTimes(1);
   } finally { await f.host.close(); }
 });

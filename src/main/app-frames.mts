@@ -5,8 +5,9 @@ import { APP_SCHEME } from "../shared/native-apps.js";
 export const FRAME_CSP = "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; media-src data:; font-src data:; connect-src 'none'; frame-src 'none'; base-uri 'none'; object-src 'none'; form-action 'none'; sandbox allow-scripts";
 
 /** Documents for guest frames, scoped to the thread that loaded them; served until released or dropped. */
-export function createFrames() {
-  const frames = new Map<string, { threadId: string; html: string }>();
+export function createFrames<Owner = undefined>() {
+  type Frame = { threadId: string; html: string; owner?: Owner };
+  const frames = new Map<string, Frame>();
   let generation = 0;
   const tokenOf = (url: string) => {
     try {
@@ -15,9 +16,10 @@ export function createFrames() {
     } catch { return undefined; }
   };
   return {
-    add(threadId: string, html: string) {
+    /** `owner` is opaque to the store: the caller's identity binding for this one lease. */
+    add(threadId: string, html: string, owner?: Owner) {
       const token = randomUUID();
-      frames.set(token, { threadId, html });
+      frames.set(token, { threadId, html, owner });
       return `${APP_SCHEME}://${token}/`;
     },
     release(threadId: string, url: string) {
@@ -36,7 +38,11 @@ export function createFrames() {
     },
     clear: () => { generation++; frames.clear(); },
     size: () => frames.size,
-    has: (threadId: string) => [...frames.values()].some(frame => frame.threadId === threadId),
+    /** The live lease record (same object while the lease lives), or undefined once released, revoked or dropped. */
+    lookup(url: string): Frame | undefined {
+      const token = tokenOf(url);
+      return token ? frames.get(token) : undefined;
+    },
     serve(url: string) {
       const token = tokenOf(url);
       const frame = token ? frames.get(token) : undefined;

@@ -33,7 +33,7 @@ function AppFrame({ bridge, threadId, toolCallId }: { bridge: McpAppsBridge; thr
   if (!loaded) return null;
   if ("error" in loaded) return <p role="note" data-slot="mcp-app-error" className="px-2 text-xs text-muted-foreground">MCP app unavailable; showing the tool result instead.</p>;
   return <Suspense fallback={null}>
-    <McpAppFrame info={loaded.info} call={(name, args) => bridge.callTool(threadId, toolCallId, name, args)}
+    <McpAppFrame info={loaded.info} call={(name, args) => bridge.callTool(threadId, toolCallId, loaded.info.url, name, args)}
       onFail={() => { void bridge.release(threadId, loaded.info.url).catch(console.error); setLoaded({ error: "unavailable" }); }} />
   </Suspense>;
 }

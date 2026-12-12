@@ -12,7 +12,7 @@ export interface McpAppFrameInfo {
 export interface McpAppsBridge {
   describe(threadId: string, toolCallId: string): Promise<McpAppDescriptor | undefined>;
   loadResource(threadId: string, toolCallId: string, uri: string): Promise<McpAppFrameInfo>;
-  callTool(threadId: string, toolCallId: string, name: string, args?: Record<string, unknown>): Promise<Record<string, unknown>>;
+  callTool(threadId: string, toolCallId: string, url: string, name: string, args?: Record<string, unknown>): Promise<Record<string, unknown>>;
   release(threadId: string, url: string): Promise<void>;
 }
 
