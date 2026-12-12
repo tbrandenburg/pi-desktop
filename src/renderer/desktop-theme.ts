@@ -7,16 +7,19 @@ export const themeChanged = "pi-desktop:theme-changed";
 // Only the mapped properties are owned by this controller. Restore the CSS
 // cascade (including trusted build-time branding) whenever the override ends.
 export function applyDesktopTheme(theme: DesktopTheme | undefined, dark: boolean, root = document.documentElement) {
+  let changed = root.classList.contains("dark") !== dark;
   root.classList.toggle("dark", dark);
   const tokens = dark ? theme?.dark : theme?.light;
   for (const [key, properties] of Object.entries(themeProperties)) {
     const value = tokens?.[key as ThemeKey];
     for (const property of properties) {
+      if (root.style.getPropertyValue(property) === (value ?? "")) continue;
+      changed = true;
       if (value === undefined) root.style.removeProperty(property);
       else root.style.setProperty(property, value);
     }
   }
-  root.dispatchEvent(new Event(themeChanged));
+  if (changed) root.dispatchEvent(new Event(themeChanged));
 }
 
 /** Read the actual resolved desktop values, not another hardcoded palette. */
