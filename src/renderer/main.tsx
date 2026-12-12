@@ -58,6 +58,7 @@ function App() {
             <span className="min-w-0 truncate text-muted-foreground" title={workspace}>{workspace || "Loading workspace…"}</span>
             <ExtensionActions location="header" />
           </header>
+          <ExtensionWidgets location="header" />
           {error && <div role="alert" className="flex items-center justify-between gap-2 border-b p-2 text-destructive">
             <span>{authError ? "Configure an API key to use this model." : error}</span>
             <div className="flex shrink-0 gap-1">
@@ -72,7 +73,9 @@ function App() {
               <ExtensionWidgets location="composer" />
               <HostUi />
             </main>
+            <RightSidebar />
           </div>
+          <ExtensionWidgets location="footer" />
           <DesktopFooter />
         </div>
         <ApiKeyDialog target={authTarget} onClose={() => setAuthTarget(undefined)} onChanged={() => {
@@ -118,14 +121,17 @@ function useExtensionAction(location: ActionLocation) {
   return { snapshot, error, run };
 }
 
+const locationNames: Record<ActionLocation, string> = { sidebar: "Sidebar", composer: "Composer", header: "Header", footer: "Footer", "right-sidebar": "Right sidebar" };
+const isSidebar = (location: ActionLocation) => location === "sidebar" || location === "right-sidebar";
+
 function ExtensionActions({ location }: { location: ActionLocation }) {
   const { snapshot, error, run } = useExtensionAction(location);
   const items = snapshot?.items.filter(item => item.location === location) ?? [];
   if (!snapshot?.threadId || !items.length) return null;
-  const name = location[0]!.toUpperCase() + location.slice(1);
+  const name = locationNames[location];
   return <section aria-label={name + " extensions"}
-    className={location === "sidebar" ? "mt-2 flex flex-col gap-0.5 border-t pt-2" : location === "header" ? "ml-auto shrink-0" : "min-w-0"}>
-    {location === "sidebar" ? <>
+    className={isSidebar(location) ? "mt-2 flex flex-col gap-0.5 border-t pt-2" : location === "header" ? "ml-auto shrink-0" : "min-w-0"}>
+    {isSidebar(location) ? <>
       <div className="text-muted-foreground px-2.5 text-xs font-medium">Extensions</div>
       {items.map(item => <Button key={item.command} variant="ghost" size="sm" className="justify-start"
         disabled={!item.enabled} title={item.label} onClick={() => run(item.command)}>
@@ -162,8 +168,8 @@ function ExtensionWidgets({ location }: { location: WidgetLocation }) {
   const { snapshot, error, run } = useExtensionAction(location);
   const widgets = snapshot?.widgets.filter(widget => widget.location === location);
   if (!widgets?.length) return null;
-  return <section aria-label={location === "sidebar" ? "Sidebar widgets" : "Composer widgets"}
-    className={location === "sidebar" ? "mt-2 flex flex-col gap-2 border-t pt-2" : "max-h-32 shrink-0 overflow-auto border-t px-3 py-2 flex flex-wrap gap-2"}>
+  return <section aria-label={locationNames[location] + " widgets"}
+    className={isSidebar(location) ? "mt-2 flex flex-col gap-2 border-t pt-2" : location === "composer" ? "max-h-32 shrink-0 overflow-auto border-t px-3 py-2 flex flex-wrap gap-2" : "max-h-[min(6rem,15vh)] shrink-0 overflow-auto border-y px-3 py-2 flex flex-wrap gap-2"}>
     {widgets.map(widget => {
       const key = snapshot?.threadId + ":" + widget.id;
       const body = <>
@@ -182,6 +188,19 @@ function ExtensionWidgets({ location }: { location: WidgetLocation }) {
     })}
     {error && <p role="alert" className="text-destructive text-xs">{error}</p>}
   </section>;
+}
+
+function RightSidebar() {
+  const snapshot = useContext(ActionsUi);
+  const [collapsed, setCollapsed] = useState(false);
+  if (!snapshot?.items.some(item => item.location === "right-sidebar")
+    && !snapshot?.widgets.some(widget => widget.location === "right-sidebar")) return null;
+  return <aside aria-label="Right sidebar" className={`pi-desktop-right-sidebar min-w-0 shrink-0 overflow-auto border-l p-2 ${collapsed ? "w-auto" : "w-64 max-w-[25%]"}`}>
+    <Button variant="ghost" size="sm" aria-expanded={!collapsed}
+      aria-label={collapsed ? "Show right sidebar" : "Hide right sidebar"}
+      onClick={() => setCollapsed(value => !value)}>{collapsed ? "‹" : "Hide panel ›"}</Button>
+    {!collapsed && <><ExtensionActions location="right-sidebar" /><ExtensionWidgets location="right-sidebar" /></>}
+  </aside>;
 }
 
 function DesktopFooter() {

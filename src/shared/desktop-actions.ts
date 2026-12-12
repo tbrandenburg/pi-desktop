@@ -1,5 +1,6 @@
-export type ActionLocation = "sidebar" | "composer" | "header" | "footer";
-export type WidgetLocation = "sidebar" | "composer";
+export const actionLocations = ["sidebar", "composer", "header", "footer", "right-sidebar"] as const;
+export type ActionLocation = typeof actionLocations[number];
+export type WidgetLocation = ActionLocation;
 export type WidgetAction = { label: string; command: string };
 export type DesktopWidget = { id: string; title: string; lines: string[]; location: WidgetLocation; collapsible?: boolean; actions?: (WidgetAction & { enabled: boolean })[] };
 export type DesktopPrompt = { id: string; label: string; text: string };
