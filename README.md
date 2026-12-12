@@ -174,7 +174,7 @@ The demo does not execute the Pi agent or change a real desktop.*
 Normal Pi extensions can contribute commands in six locations, native
 keyboard shortcuts, live status, interactive text widgets in five locations,
 prompt templates, notifications and isolated HTML apps across all five existing widget locations. Up to eight apps can coexist per live session.
-Local apps may use the MCP Apps view-to-host protocol with explicit extension handlers, without an MCP server. No upstream UI patches are needed.
+Optional distribution branding and validated session design tokens propagate to graphical apps through the official MCP Apps styling context. Local apps may use the MCP Apps view-to-host protocol with explicit extension handlers, without an MCP server. No upstream UI patches are needed.
 
 <div align="center">
 
