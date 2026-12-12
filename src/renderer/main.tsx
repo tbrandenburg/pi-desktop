@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from "react";
+import { createContext, lazy, Suspense, useCallback, useContext, useEffect, useState, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { AssistantRuntimeProvider, useAui, useAuiState } from "@assistant-ui/react";
 import {
@@ -14,7 +14,6 @@ import { TooltipProvider } from "@/components/ui/tooltip";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { ApiKeyDialog } from "./api-key-dialog";
-import { NativeAppView } from "./native-app";
 import type { NativeAppBridge } from "../shared/native-apps.js";
 import { missingApiKey } from "./auth-error";
 import type { ActionLocation, WidgetLocation, DesktopActions, DesktopActionBridge } from "../shared/desktop-actions.js";
@@ -25,6 +24,7 @@ import "./branding/styles.css";
 declare global {
   interface Window { pi: ApiKeyMenuBridge & DesktopActionBridge & NativeAppBridge & { client: PiClient; workspace(): Promise<string>; version(): Promise<string>; appName(): Promise<string> } }
 }
+const NativeAppView = lazy(() => import("./native-app").then(module => ({ default: module.NativeAppView })));
 const client = window.pi.client;
 // Optional build-time asset; absent in the official distribution.
 const logo = import.meta.glob<string>("./branding/logo.png", { eager: true, query: "?url", import: "default" })["./branding/logo.png"];
@@ -202,7 +202,9 @@ function RightSidebar() {
       aria-label={collapsed ? "Show right sidebar" : "Hide right sidebar"}
       onClick={() => setCollapsed(value => !value)}>{collapsed ? "‹" : "Hide panel ›"}</Button>
     {!collapsed && <><ExtensionActions location="right-sidebar" /><ExtensionWidgets location="right-sidebar" />
-      {snapshot?.threadId && snapshot.app && <NativeAppView key={snapshot.threadId + ":" + snapshot.app.version} threadId={snapshot.threadId} app={snapshot.app} />}</>}
+      {snapshot?.threadId && snapshot.app && <Suspense fallback={<p role="status" className="text-xs">Loading application…</p>}>
+        <NativeAppView key={snapshot.threadId + ":" + snapshot.app.version} threadId={snapshot.threadId} app={snapshot.app} />
+      </Suspense>}</>}
   </aside>;
 }
 
