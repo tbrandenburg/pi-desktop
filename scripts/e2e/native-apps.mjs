@@ -1,6 +1,6 @@
 // Real packaged Electron, real native Pi extension, deterministic provider only at the network boundary.
 import assert from "node:assert/strict";
-import { mkdir, mkdtemp, rm, writeFile, copyFile } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, writeFile, copyFile, readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -10,7 +10,8 @@ import { _electron as electron } from "playwright";
 import { startFixture } from "./provider-fixture.mjs";
 const { listPackage } = createRequire(import.meta.url)("@electron/asar");
 const root = await mkdtemp(join(tmpdir(), "pi-desktop-native-app-"));
-const out = resolve(process.env.E2E_OUTPUT_DIR ?? "e2e-artifacts", "native-app");
+const sdk = process.argv.includes("--sdk");
+const out = resolve(process.env.E2E_OUTPUT_DIR ?? "e2e-artifacts", sdk ? "native-app-sdk" : "native-app");
 const dirs = Object.fromEntries(["home","config","cache","data","agent","workspace","user-data"].map(n => [n,join(root,n)]));
 const env = Object.fromEntries(["PATH","DISPLAY","XAUTHORITY","LANG","LC_ALL","LD_LIBRARY_PATH"].filter(k => process.env[k]).map(k => [k,process.env[k]]));
 Object.assign(env,{ HOME:dirs.home, USERPROFILE:dirs.home, XDG_CONFIG_HOME:dirs.config, XDG_CACHE_HOME:dirs.cache, XDG_DATA_HOME:dirs.data, PI_CODING_AGENT_DIR:dirs.agent, PI_OFFLINE:"1", PI_E2E_GATEWAY_KEY:"fixture-key" });
@@ -56,7 +57,25 @@ try {
   assert(!shipped.some(path=>/native-app-fixture|scripts[\\/]e2e/.test(path)), "Test apps must not be bundled");
   await writeFile(join(dirs["user-data"],"preferences.json"),JSON.stringify({dismissSecurityNotice:true,theme:"dark"}));
   await mkdir(join(dirs.agent,"extensions"));
-  await copyFile(fileURLToPath(new URL("./native-app-fixture.ts",import.meta.url)),join(dirs.agent,"extensions","native-app-fixture.ts"));
+  const source = fileURLToPath(new URL("./native-app-fixture.ts",import.meta.url));
+  const destination = join(dirs.agent,"extensions","native-app-fixture.ts");
+  if (sdk) {
+    // Bundle only after packaging; production archive remains unchanged.
+    const { build } = await import("vite");
+    const result = await build({ configFile: false, publicDir: false, build: {
+      write: false, minify: true,
+      lib: { entry: fileURLToPath(new URL("./native-app-sdk-guest.mjs",import.meta.url)), name: "NativeAppSdkFixture", formats: ["iife"] },
+    } });
+    const output = (Array.isArray(result) ? result[0] : result).output;
+    const chunk = output.find(item => item.type === "chunk");
+    assert(chunk?.code);
+    const original = await readFile(source,"utf8");
+    const match = /const html = `([\s\S]*?)`;/u.exec(original);
+    assert(match && match[1].includes("<script>"));
+    const html = match[1].replace(/<script>[\s\S]*?<\/script>/u, () => "<script>" + chunk.code.replace(/<\/script/giu, "<\\/script") + "</script>");
+    assert(html.length <= 256 * 1024, "SDK fixture must fit the normal app limit");
+    await writeFile(destination, original.replace(match[0], () => "const html = " + JSON.stringify(html) + ";"));
+  } else await copyFile(source,destination);
   fixture=await startFixture();
   await writeFile(join(dirs.agent,"models.json"),JSON.stringify({providers:{fixture:{
     baseUrl:fixture.url,api:"openai-completions",apiKey:"$PI_E2E_GATEWAY_KEY",headers:{"x-fixture-key":"$PI_E2E_GATEWAY_KEY"},
@@ -136,7 +155,7 @@ try {
   await released(beforeDelete);
   assert.deepEqual(errors,[]);
   assert.deepEqual(fixture.failures,[]);
-  console.log("NATIVE_APPS_E2E_OK");
+  console.log(sdk ? "NATIVE_APPS_SDK_E2E_OK" : "NATIVE_APPS_E2E_OK");
 } catch(error) {
   if(page) await shot("failure").catch(()=>{});
   console.error(error);
