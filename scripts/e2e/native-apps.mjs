@@ -1,0 +1,139 @@
+// Real packaged Electron, real native Pi extension, deterministic provider only at the network boundary.
+import assert from "node:assert/strict";
+import { mkdir, mkdtemp, rm, writeFile, copyFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import { setTimeout as delay } from "node:timers/promises";
+import { createRequire } from "node:module";
+import { _electron as electron } from "playwright";
+import { startFixture } from "./provider-fixture.mjs";
+const { listPackage } = createRequire(import.meta.url)("@electron/asar");
+const root = await mkdtemp(join(tmpdir(), "pi-desktop-native-app-"));
+const out = resolve(process.env.E2E_OUTPUT_DIR ?? "e2e-artifacts", "native-app");
+const dirs = Object.fromEntries(["home","config","cache","data","agent","workspace","user-data"].map(n => [n,join(root,n)]));
+const env = Object.fromEntries(["PATH","DISPLAY","XAUTHORITY","LANG","LC_ALL","LD_LIBRARY_PATH"].filter(k => process.env[k]).map(k => [k,process.env[k]]));
+Object.assign(env,{ HOME:dirs.home, USERPROFILE:dirs.home, XDG_CONFIG_HOME:dirs.config, XDG_CACHE_HOME:dirs.cache, XDG_DATA_HOME:dirs.data, PI_CODING_AGENT_DIR:dirs.agent, PI_OFFLINE:"1", PI_E2E_GATEWAY_KEY:"fixture-key" });
+let fixture, app, page;
+const errors = [];
+const timeout = 30000;
+const shot = name => page.screenshot({path:join(out,name+".png"),animations:"disabled"});
+const iframe = () => page.locator('[data-slot="native-app-frame"]');
+const guest = () => page.frameLocator('[data-slot="native-app-frame"]');
+const fetchDocument = url => app.evaluate(async ({net},url)=>{
+  const response=await net.fetch(url);
+  return {status:response.status,csp:response.headers.get("content-security-policy")};
+},url);
+const released = async url => {
+  const deadline=Date.now()+10000;
+  while(Date.now()<deadline){
+    if((await fetchDocument(url)).status===404)return;
+    await delay(50);
+  }
+  assert.fail("Frame lease not released");
+};
+const ready = async () => { await iframe().waitFor({timeout}); await guest().locator("#status").filter({hasText:/^Ready$/}).waitFor({timeout}); };
+const prompt = async (text, answer) => {
+  await page.getByRole("textbox",{name:"Message input"}).fill(text);
+  await page.getByRole("button",{name:"Send message",exact:true}).click();
+  if (answer) await page.locator('[data-slot="aui_assistant-message-root"]').filter({hasText:answer}).last().waitFor({timeout});
+  await page.locator(".aui-composer-cancel").waitFor({state:"hidden",timeout});
+};
+const reopen = async () => {
+  const user=page.locator('[data-slot="aui_user-message-root"]').filter({hasText:"E2E_NATIVE_APP"});
+  if(await user.isVisible())return;
+  const triggers=page.locator('[data-slot="aui_thread-list-item-trigger"]');
+  for(let i=0;i<await triggers.count();i++){
+    await triggers.nth(i).click();
+    if(await user.waitFor({timeout:5000}).then(()=>true,()=>false))return;
+  }
+  await user.waitFor({timeout});
+};
+try {
+  await Promise.all([out,...Object.values(dirs)].map(p=>mkdir(p,{recursive:true})));
+  // Prove the fixture isn't shipped, before installing it into the disposable profile.
+  const shipped=listPackage(resolve("release/linux-unpacked/resources/app.asar"));
+  assert(!shipped.some(path=>/native-app-fixture|scripts[\\/]e2e/.test(path)), "Test apps must not be bundled");
+  await writeFile(join(dirs["user-data"],"preferences.json"),JSON.stringify({dismissSecurityNotice:true,theme:"dark"}));
+  await mkdir(join(dirs.agent,"extensions"));
+  await copyFile(fileURLToPath(new URL("./native-app-fixture.ts",import.meta.url)),join(dirs.agent,"extensions","native-app-fixture.ts"));
+  fixture=await startFixture();
+  await writeFile(join(dirs.agent,"models.json"),JSON.stringify({providers:{fixture:{
+    baseUrl:fixture.url,api:"openai-completions",apiKey:"$PI_E2E_GATEWAY_KEY",headers:{"x-fixture-key":"$PI_E2E_GATEWAY_KEY"},
+    models:[{id:"fixture-model",name:"Fixture E2E",reasoning:false,input:["text"],contextWindow:32768,maxTokens:1024,cost:{input:0,output:0,cacheRead:0,cacheWrite:0}}]
+  }}}));
+  await writeFile(join(dirs.agent,"settings.json"),JSON.stringify({defaultProvider:"fixture",defaultModel:"fixture-model",defaultThinkingLevel:"off",retry:{enabled:false}}));
+  app=await electron.launch({executablePath:resolve("release/linux-unpacked/pi-desktop"),args:[dirs.workspace,"--user-data-dir="+dirs["user-data"],"--disable-gpu"],colorScheme:null,chromiumSandbox:false,env,timeout:45000});
+  page=await app.firstWindow({timeout:45000});
+  page.on("pageerror",error=>errors.push(error.message));
+  await page.getByRole("textbox",{name:"Message input"}).waitFor({timeout});
+  assert.equal(await iframe().count(),0);
+  await shot("01-before");
+  await prompt("E2E_NATIVE_APP","Native app verified.");
+  await ready();
+  const initialUrl=await iframe().getAttribute("src");
+  assert.equal(await iframe().getAttribute("sandbox"),"allow-scripts");
+  assert.equal(await guest().locator("#probe").innerText(),"pi=undefined;require=undefined;process=undefined;origin=null;parent=blocked");
+  const document=await fetchDocument(initialUrl);
+  assert.equal(document.status,200);
+  assert.match(document.csp,/sandbox allow-scripts/);
+  assert.match(document.csp,/connect-src 'none'/);
+  await shot("02-sidebar");
+  await guest().locator("#range").selectOption("30");
+  await guest().locator("#refresh").click();
+  await guest().locator("#count").filter({hasText:/^72$/}).waitFor({timeout});
+  await shot("03-interaction");
+  await guest().locator("#denied").click();
+  await guest().locator("#status").filter({hasText:/^Tool not available$/}).waitFor({timeout});
+  const [thread]=await page.evaluate(()=>window.pi.client.listThreads());
+  const other=await page.evaluate(()=>window.pi.client.createThread());
+  await assert.rejects(page.evaluate(([id,url])=>window.pi.callNativeAppTool(id,url,"refresh",'{"days":7}'),[other.metadata.id,initialUrl]));
+  // The host rejects foreign IDs and cannot load a file URL as a guest lease.
+  await assert.rejects(page.evaluate(()=>window.pi.openNativeApp("not-a-thread",1)),/Thread not in selected workspace/);
+  await assert.rejects(page.evaluate(id=>window.pi.callNativeAppTool(id,"file:///etc/passwd","refresh",'{"days":7}'),thread.id));
+  // Try a navigation to another origin: parent frame-src must block it.
+  await page.evaluate(()=>{window.__nativeViolations=[];document.addEventListener("securitypolicyviolation",e=>window.__nativeViolations.push(e.violatedDirective))});
+  await guest().locator("body").evaluate(()=>{location.href="https://example.invalid/"});
+  await page.waitForFunction(()=>window.__nativeViolations.length>0,undefined,{timeout});
+  assert(page.frames().every(frame=>!frame.url().includes("example.invalid")));
+  await page.getByRole("button",{name:"Hide right sidebar"}).click();
+  await iframe().waitFor({state:"detached",timeout});
+  await released(initialUrl);
+  await assert.rejects(page.evaluate(([id,url])=>window.pi.callNativeAppTool(id,url,"refresh",'{"days":7}'),[thread.id,initialUrl]),/Tool not available/);
+  await page.getByRole("button",{name:"Show right sidebar"}).click();
+  await ready();
+  const reopened=await iframe().getAttribute("src");
+  assert.notEqual(reopened,initialUrl);
+  await page.getByRole("button",{name:"New Thread"}).click();
+  await iframe().waitFor({state:"detached",timeout});
+  await released(reopened);
+  await reopen();
+  await ready();
+  const beforeReload=await iframe().getAttribute("src");
+  await page.reload();
+  await page.getByRole("textbox",{name:"Message input"}).waitFor({timeout});
+  await released(beforeReload);
+  await reopen();
+  await ready();
+  const afterReload=await iframe().getAttribute("src");
+  assert.notEqual(afterReload,beforeReload);
+  await shot("04-reloaded");
+  await prompt("/remove-app-fixture");
+  await iframe().waitFor({state:"detached",timeout});
+  await released(afterReload);
+  await shot("05-removed");
+  await prompt("/restore-app-fixture");
+  await ready();
+  const beforeDelete=await iframe().getAttribute("src");
+  await page.evaluate(id=>window.pi.client.deleteThread(id),thread.id);
+  await released(beforeDelete);
+  assert.deepEqual(errors,[]);
+  assert.deepEqual(fixture.failures,[]);
+  console.log("NATIVE_APPS_E2E_OK");
+} catch(error) {
+  if(page) await shot("failure").catch(()=>{});
+  console.error(error);
+  process.exitCode=1;
+} finally {
+  try { await app?.close(); } finally { await fixture?.close(); await rm(root,{recursive:true,force:true}); }
+}
