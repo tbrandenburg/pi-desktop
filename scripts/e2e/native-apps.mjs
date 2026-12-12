@@ -311,11 +311,12 @@ try {
   // keyboard activation on the surviving control rather than a pointer hit
   // at a moving coordinate (mouse interaction is covered earlier).
   const surviving = view("activity");
-  const countBeforeRemovalRefresh = Number(await surviving.locator("#count").innerText());
-  const rangeAfterRemoval = Number(await surviving.locator("#range").inputValue());
+  // The native handler retains 72 from the first successful refresh. The
+  // remounted guest starts with a placeholder (42), not the backend count.
+  await surviving.locator("#range").selectOption("7");
   await surviving.locator("#refresh").press("Enter");
   await surviving.locator("#status").filter({hasText:/^Native handler executed$/}).waitFor({timeout});
-  assert.equal(Number(await surviving.locator("#count").innerText()),countBeforeRemovalRefresh+(rangeAfterRemoval===30?30:1));
+  assert.equal(Number(await surviving.locator("#count").innerText()),73,"Surviving handler must retain state and increment exactly once");
   await shot("09-surfaces-removed");
   // The host and the opt-in guest share the same baseline. An existing app
   // that has not opted in keeps its own styling and browser scrollbars.
