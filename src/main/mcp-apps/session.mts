@@ -60,6 +60,8 @@ export function createAppsSession() {
       if (calls.size >= MAX_CALLS) calls.delete(calls.keys().next().value as string);
       calls.set(event.toolCallId, { server, tool, uri, input: event.input, result: publicResult(match.result) });
     },
+    /** End of an agent run: results that never reached a `tool_result` must not make later identical calls ambiguous. */
+    clearPending() { pending.length = 0; },
     describe(toolCallId: string) {
       const call = calls.get(toolCallId);
       return call ? { resourceUri: call.uri } : undefined;
@@ -78,7 +80,8 @@ export function createAppsSession() {
     async callTool(toolCallId: string, name: string, args: Record<string, unknown> | undefined) {
       const { link } = find(toolCallId);
       const meta: ToolMeta | undefined = link.tools.get(name);
-      if (!meta?.visibility.includes("app") || link.hidden(name)) throw new AppError(DENIED);
+      // Stricter than the spec default: only tools that explicitly list `app` are guest-callable.
+      if (!meta?.explicitApp || link.hidden(name)) throw new AppError(DENIED);
       return publicResult(await link.request("tools/call", { name, arguments: args ?? {} }).catch(failed) as Record<string, unknown>);
     },
     /** Full teardown (Pi session shutdown, thread deletion, app quit). Never call it for a renderer reload. */

@@ -1,7 +1,8 @@
 export const UI_EXTENSION = "io.modelcontextprotocol/ui";
 export const APP_MIME = "text/html;profile=mcp-app";
 
-export interface ToolMeta { resourceUri?: string; visibility: readonly string[] }
+/** `explicitApp`: visibility lists `app` itself; the spec default (absent visibility) does not make a tool guest-callable. */
+export interface ToolMeta { resourceUri?: string; visibility: readonly string[]; explicitApp: boolean }
 /** The already-authorized MCP connection of one server, as seen by the experimental host. */
 export interface AppsLink {
   tools: Map<string, ToolMeta>;

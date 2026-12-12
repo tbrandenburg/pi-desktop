@@ -41,6 +41,7 @@ export function createAppsHost() {
           sessions.set(ctx.sessionManager.getSessionId(), session);
           session.onToolResult(event);
         });
+        pi.on("agent_end", () => session.clearPending());
         pi.on("session_shutdown", (_event, ctx) => { drop(ctx.sessionManager.getSessionId()); });
       };
       return { createTransport, extension };

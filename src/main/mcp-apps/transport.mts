@@ -19,7 +19,7 @@ export function toolMeta(tool: Raw): ToolMeta {
   const visibility = Array.isArray(ui?.visibility)
     ? ui.visibility.filter((item): item is string => item === "model" || item === "app")
     : ["model", "app"];
-  return { ...(typeof uri === "string" && uri.startsWith("ui://") ? { resourceUri: uri } : {}), visibility };
+  return { ...(typeof uri === "string" && uri.startsWith("ui://") ? { resourceUri: uri } : {}), visibility, explicitApp: Array.isArray(ui?.visibility) && visibility.includes("app") };
 }
 
 /**
