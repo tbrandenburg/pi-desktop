@@ -342,7 +342,7 @@ try {
     assert.equal(guestSelect.radius,nativeSelect.radius);
     assert.equal(guestInput.radius,guestSelect.radius);
     assert.equal(guestButton.radius,guestSelect.radius);
-    for (const height of [nativeSelect.height,guestInput.height,guestButton.height]) assert(Math.abs(height-guestSelect.height)<=1,"Control heights should align");
+    for (const [name,style] of Object.entries({nativeSelect,guestInput,guestButton})) assert(Math.abs(style.height-guestSelect.height)<=1, `${name} height ${style.height}px should align with guest select ${guestSelect.height}px`);
     assert.notEqual((await controlStyle(gallery.locator("#invalid"))).border,guestInput.border);
     assert.equal((await controlStyle(gallery.locator("#disabled"))).opacity,"0.55");
     assert(await gallery.locator("#disabled").isDisabled());
