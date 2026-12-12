@@ -86,9 +86,10 @@ try {
     models:[{id:"fixture-model",name:"Fixture E2E",reasoning:false,input:["text"],contextWindow:32768,maxTokens:1024,cost:{input:0,output:0,cacheRead:0,cacheWrite:0}}]
   }}}));
   await writeFile(join(dirs.agent,"settings.json"),JSON.stringify({defaultProvider:"fixture",defaultModel:"fixture-model",defaultThinkingLevel:"off",retry:{enabled:false}}));
-  app=await electron.launch({executablePath:resolve("release/linux-unpacked/pi-desktop"),args:[dirs.workspace,"--user-data-dir="+dirs["user-data"],"--disable-gpu"],colorScheme:null,chromiumSandbox:false,env,timeout:45000});
+  app=await electron.launch({executablePath:resolve("release/linux-unpacked/pi-desktop"),args:[dirs.workspace,"--user-data-dir="+dirs["user-data"],"--disable-gpu",...(process.env.E2E_ELECTRON_ARGS?.split(" ").filter(Boolean)??[])],colorScheme:null,chromiumSandbox:false,env,timeout:45000});
   page=await app.firstWindow({timeout:45000});
   page.on("pageerror",error=>errors.push(error.message));
+  if(process.env.E2E_ELECTRON_ARGS)await app.evaluate(({BrowserWindow})=>BrowserWindow.getAllWindows()[0].setContentSize(1100,760));
   page.on("request",request=>{if(isAppChunk(request.url())) appChunkRequests.push(request.url());});
   await page.getByRole("textbox",{name:"Message input"}).waitFor({timeout});
   assert.equal(await iframe().count(),0);

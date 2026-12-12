@@ -13,6 +13,8 @@ import { configureUserData } from "./user-data.mjs";
 import { readPreferences, writePreferences, type Preferences } from "./preferences.mjs";
 import { canonicalDirectory, selectWorkspace } from "./workspace-selection.mjs";
 import { showSecurityNotice, piSecurityGuide, piSettingsGuide, piIsolationGuide } from "./security-notice.mjs";
+import { createAppsHost, mcpAppsEnabled } from "./mcp-apps/host.mjs";
+import { MCP_APPS_ARGUMENT } from "../shared/mcp-apps.js";
 
 const workspaceDialogOptions: OpenDialogOptions = {
   title: "Select Workspace",
@@ -75,6 +77,7 @@ async function start(workspace: string, save: (update: Preferences) => void) {
     });
     return response === 0;
   });
+  const apps = mcpAppsEnabled() ? createAppsHost() : undefined;
   let refreshMenu = () => {};
   let refreshActions = () => {};
   const desktopMenu = createDesktopMenu(() => { refreshMenu(); refreshActions(); }, ({ message, type }) => {
@@ -84,12 +87,20 @@ async function start(workspace: string, save: (update: Preferences) => void) {
       }
     } catch { console.warn("Could not display extension notification"); }
   });
-  protocol.handle(APP_SCHEME, request => desktopMenu.appFrames.serve(request.url));
+  // One scheme, two separate lease stores: a token minted for one kind is unknown to the other.
+  protocol.handle(APP_SCHEME, request => {
+    const response = desktopMenu.appFrames.serve(request.url);
+    return response.status === 404 && apps ? apps.frames.serve(request.url) : response;
+  });
   const pi = createPiNodeClient({
     workspacePath: workspace, agentDir,
     configureSession: async ({ cwd }) => {
       const settingsManager = SettingsManager.create(cwd, agentDir, {
         projectTrusted: cwd === workspace && projectTrusted,
+      });
+      const experimental = await apps?.session().catch((error: unknown) => {
+        console.warn("Experimental MCP Apps unavailable; using stock MCP tools", error);
+        return undefined;
       });
       // SDK sessions do not load the CLI's built-ins. Register them using
       // Pi's native names so settings and replacement extensions still apply.
@@ -98,8 +109,9 @@ async function start(workspace: string, save: (update: Preferences) => void) {
         extensionFactories: [
           { name: "codemode", factory: createCodemodeExtension(), builtin: true, replaceable: true },
           { name: "tool-search", factory: createToolSearchExtension(), builtin: true, replaceable: true },
-          { name: "mcp", factory: createMcpExtension(), builtin: true, replaceable: true },
+          { name: "mcp", factory: createMcpExtension(experimental ? { createTransport: experimental.createTransport } : {}), builtin: true, replaceable: true },
           guardUnsupportedCommands,
+          ...(experimental ? [experimental.extension] : []),
           ...(cwd === workspace ? [desktopMenu.factory,
             { name: "live-ui", factory: createLiveUiExtension(desktopMenu.runLiveUi), builtin: true, replaceable: true },
           ] : []),
@@ -117,18 +129,19 @@ async function start(workspace: string, save: (update: Preferences) => void) {
     webPreferences: {
       preload: join(here, "../preload/index.cjs"),
       contextIsolation: true, sandbox: true, nodeIntegration: false,
+      ...(apps ? { additionalArguments: [MCP_APPS_ARGUMENT] } : {}),
     },
   });
   refreshActions = () => {
     if (!win.isDestroyed()) win.webContents.send("pi:desktopActions", desktopMenu.actions());
   };
   win.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
+  const revokeAppDocument = (url: string) => { desktopMenu.revokeAppDocument(url); apps?.frames.revoke(url); };
   win.webContents.on("will-navigate", (event) => event.preventDefault());
   // Initial parent-driven iframe load is allowed; a guest document cannot navigate itself.
   win.webContents.on("will-frame-navigate", details => {
     if (details.frame?.url.startsWith(APP_SCHEME + ":") || details.initiator?.url.startsWith(APP_SCHEME + ":")) {
-      if (details.frame?.url) desktopMenu.revokeAppDocument(details.frame.url);
-      if (details.initiator?.url) desktopMenu.revokeAppDocument(details.initiator.url);
+      for (const url of [details.frame?.url, details.initiator?.url]) if (url) revokeAppDocument(url);
       details.preventDefault();
     }
   });
@@ -147,7 +160,11 @@ async function start(workspace: string, save: (update: Preferences) => void) {
   handlers.deleteThread = async threadId => {
     await deleteThread(threadId);
     desktopMenu.remove(threadId);
+    apps?.drop(threadId);
   };
+  if (apps) {
+    apps.register({ ipc: ipcMain, assertSender, owned });
+  }
   // Explicit PiClient method allowlist, not a general-purpose invoke bridge.
   for (const [name, handler] of Object.entries(handlers)) {
     ipcMain.handle("pi:" + name, (event, ...args: unknown[]) => {
@@ -252,13 +269,13 @@ async function start(workspace: string, save: (update: Preferences) => void) {
   // document invalidates renderer subscriptions and mounted app leases.
   win.webContents.on("did-start-navigation", details => {
     if (details.isSameDocument) return;
-    if (details.isMainFrame) clearSubscriptions();
+    if (details.isMainFrame) { clearSubscriptions(); apps?.clearFrames(); }
     // Revoke at navigation start (including reload) before a replacement document
     // can reuse its WindowProxy or receive an outstanding handler result.
-    else if (details.frame?.url.startsWith(APP_SCHEME + ":")) desktopMenu.revokeAppDocument(details.frame.url);
+    else if (details.frame?.url.startsWith(APP_SCHEME + ":")) revokeAppDocument(details.frame.url);
   });
-  win.webContents.on("render-process-gone", clearSubscriptions);
-  win.webContents.on("destroyed", clearSubscriptions);
+  win.webContents.on("render-process-gone", () => { clearSubscriptions(); apps?.clearFrames(); });
+  win.webContents.on("destroyed", () => { clearSubscriptions(); apps?.shutdown(); });
 
   ipcMain.handle("pi:version", (event) => { assertSender(event); return app.getVersion(); });
   ipcMain.handle("pi:appName", (event) => { assertSender(event); return app.getName(); });
@@ -325,6 +342,7 @@ async function start(workspace: string, save: (update: Preferences) => void) {
     event.preventDefault();
     quitting = true;
     clearSubscriptions();
+    apps?.shutdown();
     void cancelAll().catch(console.error)
       .then(() => getPiThreadSupervisor().dispose())
       .catch(console.error).finally(() => app.quit());

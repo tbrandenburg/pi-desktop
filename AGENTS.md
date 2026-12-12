@@ -39,3 +39,7 @@ Use the Playwright suites for packaged behavior; `scripts/cdp-drive.mts` is reta
 When reporting a reset, state removed and added handwritten application LOC separately from unmodified upstream UI, test/tooling LOC, and unverified MVP criteria.
 
 Run `npm run test:e2e` against the packaged Linux app (under Xvfb in CI). Keep deterministic Playwright acceptance mandatory alongside CDP; the separate live Kilo workflow is not a required check. No real account keys, personal profiles or paid fallback in E2E. See `docs/packaged-e2e.md`.
+
+## Lessons Learned
+
+- 2026-12-12: Pitfall: A symlinked `node_modules` in a `.worktrees/` checkout makes electron-builder omit dependencies, breaking the packaged app. Prevention: for `npm run pack`/packaged E2E in a worktree, use a hard-linked copy (`cp -al ../../node_modules .`), then restore the symlink.

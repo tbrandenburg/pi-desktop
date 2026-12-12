@@ -18,17 +18,21 @@ import type { NativeAppBridge } from "../shared/native-apps.js";
 import { missingApiKey } from "./auth-error";
 import type { ActionLocation, WidgetLocation, DesktopActions, DesktopActionBridge } from "../shared/desktop-actions.js";
 import type { ApiKeyMenuBridge } from "../shared/api-keys.js";
+import type { McpAppsBridge } from "../shared/mcp-apps.js";
+import { McpAppToolFallback, McpAppToolGroup } from "./mcp-apps";
 import "./styles.css";
 import "./branding/styles.css";
 
 declare global {
-  interface Window { pi: ApiKeyMenuBridge & DesktopActionBridge & NativeAppBridge & { client: PiClient; workspace(): Promise<string>; version(): Promise<string>; appName(): Promise<string> } }
+  interface Window { pi: ApiKeyMenuBridge & DesktopActionBridge & NativeAppBridge & { client: PiClient; workspace(): Promise<string>; version(): Promise<string>; appName(): Promise<string>; mcpApps?: McpAppsBridge } }
 }
 const NativeAppView = lazy(() => import("./native-app").then(module => ({ default: module.NativeAppView })));
 const client = window.pi.client;
 // Optional build-time asset; absent in the official distribution.
 const logo = import.meta.glob<string>("./branding/logo.png", { eager: true, query: "?url", import: "default" })["./branding/logo.png"];
-const threadComponents = { ComposerExtra: () => <><ModelPicker /><ExtensionActions location="composer" /><PromptTemplates /></> };
+// Experimental MCP Apps host glue is mounted only when the main process opted in.
+const mcpAppComponents = window.pi.mcpApps ? { ToolFallback: McpAppToolFallback, ToolGroup: McpAppToolGroup } : {};
+const threadComponents = { ...mcpAppComponents, ComposerExtra: () => <><ModelPicker /><ExtensionActions location="composer" /><PromptTemplates /></> };
 const ActionsUi = createContext<DesktopActions | null>(null);
 const AuthUi = createContext<{ revision: number; report: (error: unknown) => boolean }>({ revision: 0, report: () => false });
 

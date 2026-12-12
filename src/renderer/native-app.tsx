@@ -1,13 +1,10 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import type { NativeApp, NativeAppFrame } from "../shared/native-apps.js";
-import { createGuestHost } from "./app-guest";
-import { createFrameTransport } from "./app-frame-transport";
+import { GuestFrame } from "./guest-frame";
 
 export function NativeAppView({ threadId, app }: { threadId: string; app: NativeApp }) {
   const [info, setInfo] = useState<NativeAppFrame>();
-  const [height, setHeight] = useState(280);
   const [failed, setFailed] = useState(false);
-  const frame = useRef<HTMLIFrameElement>(null);
   useEffect(() => {
     let active = true;
     let url: string | undefined;
@@ -18,28 +15,11 @@ export function NativeAppView({ threadId, app }: { threadId: string; app: Native
     }).catch(() => { if (active) setFailed(true); });
     return () => { active = false; if (url) void window.pi.releaseNativeApp(threadId, url).catch(() => {}); };
   }, [threadId, app.version]);
-  useLayoutEffect(() => {
-    const element = frame.current;
-    const target = element?.contentWindow;
-    if (!info || !element || !target) return;
-    let active = true;
-    const host = createGuestHost({
-      theme: document.documentElement.classList.contains("dark") ? "dark" : "light",
-      hasTools: info.hasTools,
-      transport: createFrameTransport(target),
-      callTool: (name, args) => window.pi.callNativeAppTool(threadId, info.url, name, args),
-      resize: setHeight,
-    });
-    // Listen before loading the guest; the SDK owns handshake and teardown.
-    void host.ready.then(() => { if (active) element.src = info.url; }).catch(() => {
-      if (active) { setFailed(true); void window.pi.releaseNativeApp(threadId, info.url).catch(() => {}); }
-    });
-    return () => { active = false; void host.close().catch(() => {}); };
-  }, [info, threadId]);
   return <section aria-label={app.title} className="mt-2 min-w-0 border-t pt-2">
     <div className="mb-1 truncate text-xs font-medium">{app.title}</div>
     {failed ? <p role="note">Application unavailable.</p> : info &&
-      <iframe ref={frame} data-slot="native-app-frame" title={app.title} sandbox="allow-scripts"
-        referrerPolicy="no-referrer" className="w-full rounded-md border" style={{ height }} />}
+      <GuestFrame url={info.url} title={app.title} slot="native-app-frame" className="w-full rounded-md border"
+        initialHeight={280} hasTools={info.hasTools} callTool={(name, args) => window.pi.callNativeAppTool(threadId, info.url, name, args)}
+        onFail={() => { setFailed(true); void window.pi.releaseNativeApp(threadId, info.url).catch(() => {}); }} />}
   </section>;
 }
