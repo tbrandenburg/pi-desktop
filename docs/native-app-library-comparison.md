@@ -21,6 +21,10 @@ For each candidate, record initialization, original fixture handshake, opaque-or
 
 Artifacts: `library-comparison/results.json`, candidate screenshots, separate generated lock, dependency count, audit and minified browser bundle sizes. Full baseline screenshots remain available. No claimed LOC savings until a candidate passes and an actual replacement diff can be measured. No official SDK guest interoperability claim from the existing raw-wire fixture; verify an SDK-built View in the integration follow-up if warranted.
 
+## First CI evidence (48985286904)
+
+Baseline CI and Live Kilo E2E passed. The separate comparison failed: generative-frame (44,055 browser bundle bytes) was blocked by inherited `script-src 'self'`; AppBridge (208,203 bytes) rendered the HTML but initialization stalled with an unsafe-eval renderer error. The isolated candidate graph contained 18 packages and npm audit reported zero vulnerabilities. The next comparison disables Zod 4.6.7 JIT via its public `config({ jitless: true })` before SDK schema construction; this is a compatibility hypothesis, not a confirmed fix. It preserves CSP and all existing assertions. Capture bridge and page-error diagnostics to distinguish any remaining SDK issue.
+
 ## Decision criteria
 
 1. Preserve all existing security boundaries (especially parent script-src, no network/links, exact session/lease ownership), native trust and package allowlist.
