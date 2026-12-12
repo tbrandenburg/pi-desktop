@@ -44,7 +44,8 @@ const prompt = async (text, answer) => {
   await page.locator(".aui-composer-cancel").waitFor({state:"hidden",timeout});
 };
 const reopen = async () => {
-  const user=page.locator('[data-slot="aui_user-message-root"]').filter({hasText:"E2E_NATIVE_APP"});
+  // Match the original turn, not the later "after restore" turn.
+  const user=page.locator('[data-slot="aui_user-message-root"]').filter({hasText:/^E2E_NATIVE_APP$/});
   if(await user.isVisible())return;
   const triggers=page.locator('[data-slot="aui_thread-list-item-trigger"]');
   for(let i=0;i<await triggers.count();i++){
@@ -187,6 +188,72 @@ try {
   // A real subsequent model turn proves that the conversation is still usable.
   await prompt("E2E_NATIVE_APP after restore","Native app verified.");
   assert.equal(fixture.requests.length,beforeCommands+1);
+  // Exercise every existing surface in the same live session, with two apps
+  // sharing the left sidebar. This runs for raw and official SDK guests.
+  const ids = ["activity","header","sidebar","composer","footer","sidebar-extra"];
+  const locations = ["right-sidebar","header","sidebar","composer","footer","sidebar"];
+  const panel = id => page.locator('[data-native-app-id="'+id+'"]');
+  const appFrame = id => panel(id).locator('[data-slot="native-app-frame"]');
+  const view = id => panel(id).frameLocator('[data-slot="native-app-frame"]');
+  const readyApp = async id => {await view(id).locator("#status").filter({hasText:/^Ready$/}).waitFor({timeout});};
+  const allReady = async () => {await Promise.all(ids.map(readyApp));};
+  const leases = async () => Object.fromEntries(await Promise.all(ids.map(async id=>[id,await appFrame(id).getAttribute("src")])));
+  const verifyPlacement = async (id,location) => {
+    assert.equal(await page.locator('[data-app-location="'+location+'"] [data-native-app-id="'+id+'"]').count(),1);
+    assert.equal(await appFrame(id).getAttribute("sandbox"),"allow-scripts");
+  };
+  await actions.selectOption("mount-app-surfaces",{timeout});
+  await Promise.all(ids.slice(1).map(readyApp));
+  for (let i=0;i<ids.length;i++) await verifyPlacement(ids[i],locations[i]);
+  const all = await leases();
+  assert.equal(new Set(Object.values(all)).size,ids.length);
+  assert.equal(fixture.requests.length,beforeCommands+1);
+  // All apps are mounted concurrently; each is independently interactive.
+  for (const id of ids.slice(1)) {
+    await view(id).locator("#refresh").click();
+    await view(id).locator("#count").filter({hasText:/^43$/}).waitFor({timeout});
+  }
+  await shot("07-all-surfaces");
+  // Move one ID without invalidating any other app, including its new siblings.
+  await actions.selectOption("move-app-fixture",{timeout});
+  await readyApp("header");
+  await verifyPlacement("header","sidebar");
+  await released(all.header);
+  const moved = await leases();
+  assert.notEqual(moved.header,all.header);
+  for (const id of ids.filter(id=>id!=="header")) assert.equal(moved[id],all[id]);
+  await assert.rejects(page.evaluate(([id,url])=>window.pi.callNativeAppTool(id,url,"refresh",'{"days":7}'),[thread.id,all.header]),/Tool not available/);
+  await page.getByRole("button",{name:"Hide right sidebar"}).click();
+  await appFrame("activity").waitFor({state:"detached",timeout});
+  await released(moved.activity);
+  for (const id of ids.slice(1)) assert.equal(await appFrame(id).getAttribute("src"),moved[id]);
+  await page.getByRole("button",{name:"Show right sidebar"}).click();
+  await readyApp("activity");
+  const beforeSwitch = await leases();
+  await page.getByRole("button",{name:"New Thread"}).click();
+  await page.locator("[data-native-app-id]").first().waitFor({state:"detached",timeout});
+  await Promise.all(Object.values(beforeSwitch).map(released));
+  await reopen();
+  await allReady();
+  const beforeMultiReload = await leases();
+  await page.reload();
+  await page.getByRole("textbox",{name:"Message input"}).waitFor({timeout});
+  await Promise.all(Object.values(beforeMultiReload).map(released));
+  await reopen();
+  await allReady();
+  const recovered = await leases();
+  for (const id of ids) assert.notEqual(recovered[id],beforeMultiReload[id]);
+  await shot("08-surfaces-reloaded");
+  await actions.selectOption("remove-app-surfaces",{timeout});
+  for (const id of ids.slice(1)) {
+    await panel(id).waitFor({state:"detached",timeout});
+    await released(recovered[id]);
+  }
+  assert.equal(await appFrame("activity").getAttribute("src"),recovered.activity);
+  assert.equal(await page.locator('[data-app-location="header"],[data-app-location="footer"],[data-app-location="composer"],[data-app-location="sidebar"]').count(),0);
+  await view("activity").locator("#refresh").click();
+  await view("activity").locator("#status").filter({hasText:/^Native handler executed$/}).waitFor({timeout});
+  await shot("09-surfaces-removed");
   const beforeDelete=await iframe().getAttribute("src");
   await page.evaluate(id=>window.pi.client.deleteThread(id),thread.id);
   await released(beforeDelete);

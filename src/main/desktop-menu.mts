@@ -54,7 +54,7 @@ type RunCommand = (id: string, command: string, available: () => boolean) => Pro
 export function createDesktopMenu(changed: () => void, notify: (notice: DesktopNotice) => void) {
   const apps = createNativeApps();
   type Session = {
-    app?: NativeAppState;
+    apps: NativeAppState;
     items: Map<string, Contribution>;
     statuses: Map<string, DesktopActions["statuses"][number]>;
     widgets: Map<string, Omit<DesktopWidget, "actions"> & { actions?: WidgetAction[] }>;
@@ -72,7 +72,7 @@ export function createDesktopMenu(changed: () => void, notify: (notice: DesktopN
     let context: ExtensionContext | undefined;
     let id: string | undefined;
     const session: Session = {
-      items, statuses: new Map(), widgets: new Map(), prompts: new Map(),
+      items, statuses: new Map(), widgets: new Map(), prompts: new Map(), apps: new Map(),
       exists: command => pi.getCommands().some(c => c.source === "extension" && c.name === command),
       idle: () => context?.isIdle() === true,
     };
@@ -112,10 +112,7 @@ export function createDesktopMenu(changed: () => void, notify: (notice: DesktopN
       if (update(session.prompts, value.id, value.text === null ? null : value) && id) refresh(id);
     });
     pi.events.on("pi-desktop:app", data => {
-      const next = apps.change(session.app, data);
-      if (next === session.app) return;
-      session.app = next;
-      if (id && sessions.get(id) === session && selected === id) { apps.clear(); refresh(id); }
+      if (apps.change(session.apps, data) && id && sessions.get(id) === session) refresh(id);
     });
     pi.events.on("pi-desktop:notify", data => {
       const result = notice.safeParse(data);
@@ -186,7 +183,7 @@ export function createDesktopMenu(changed: () => void, notify: (notice: DesktopN
           .map(action => ({ ...action, enabled: session.idle() })) }),
       })) : [],
       prompts: [...(session?.prompts.values() ?? [])],
-      ...(session?.app ? { app: apps.descriptor(session.app) } : {}) };
+      apps: [...(session?.apps.values() ?? [])].map(apps.descriptor) };
   };
   const runAction = async (request: DesktopActionRequest, run: RunCommand) => {
     const { threadId, command, location, widgetId } = request;
@@ -255,14 +252,14 @@ export function createDesktopMenu(changed: () => void, notify: (notice: DesktopN
   return { factory, select, remove, menu, actions, runAction, runLiveUi,
     appFrames: apps.frames,
     beginOpenApp: (threadId: string, version: number) =>
-      apps.beginOpen(selected === threadId ? sessions.get(threadId)?.app : undefined, version),
+      apps.beginOpen(selected === threadId ? sessions.get(threadId)?.apps : undefined, version),
     openApp: (threadId: string, version: number, ticket: number | undefined) =>
-      apps.open(threadId, selected === threadId ? sessions.get(threadId)?.app : undefined, version, ticket),
+      apps.open(threadId, selected === threadId ? sessions.get(threadId)?.apps : undefined, version, ticket),
     revokeAppDocument: apps.revokeDocument,
     releaseApp: apps.release,
     callApp: (threadId: string, url: string, name: string, args: string) => {
       const session = sessions.get(threadId);
-      return apps.call(threadId, url, selected === threadId ? session?.app : undefined,
+      return apps.call(threadId, url, selected === threadId ? session?.apps : undefined,
         () => selected === threadId && sessions.get(threadId) === session && session?.idle() === true, name, args);
     },
   };

@@ -5,7 +5,8 @@ import { createFrameTransport } from "./app-frame-transport";
 
 export function NativeAppView({ threadId, app }: { threadId: string; app: NativeApp }) {
   const [info, setInfo] = useState<NativeAppFrame>();
-  const [height, setHeight] = useState(280);
+  const sidebar = app.location === "sidebar" || app.location === "right-sidebar";
+  const [height, setHeight] = useState(sidebar ? 280 : 100);
   const [failed, setFailed] = useState(false);
   const frame = useRef<HTMLIFrameElement>(null);
   useEffect(() => {
@@ -36,10 +37,10 @@ export function NativeAppView({ threadId, app }: { threadId: string; app: Native
     });
     return () => { active = false; void host.close().catch(() => {}); };
   }, [info, threadId]);
-  return <section aria-label={app.title} className="mt-2 min-w-0 border-t pt-2">
+  return <section aria-label={app.title} data-native-app-id={app.id} className={sidebar ? "mt-2 min-w-0 border-t pt-2" : "min-w-[12rem] flex-1"}>
     <div className="mb-1 truncate text-xs font-medium">{app.title}</div>
     {failed ? <p role="note">Application unavailable.</p> : info &&
       <iframe ref={frame} data-slot="native-app-frame" title={app.title} sandbox="allow-scripts"
-        referrerPolicy="no-referrer" className="w-full rounded-md border" style={{ height }} />}
+        referrerPolicy="no-referrer" className="w-full rounded-md border" style={{ height, ...(sidebar ? {} : { maxHeight: app.location === "composer" ? "calc(20vh - 2rem)" : "calc(15vh - 2rem)" }) }} />}
   </section>;
 }

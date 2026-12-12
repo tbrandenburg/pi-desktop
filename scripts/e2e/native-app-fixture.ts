@@ -38,6 +38,20 @@ export default function(pi) {
       return {content:[{type:"text",text:"Updated"}],structuredContent:{count}};
     }
   }});
+  // Reuse the same guest (raw-wire or SDK bundle) at every surface. The compact
+  // strips use a smaller responsive layout; each app has its own handler state.
+  const surfaces = ["header", "sidebar", "composer", "footer", "sidebar-extra"];
+  const publishSurface = (id, location) => {
+    let count = 42;
+    const compact = html.replace("</style>", "h2,.bars,#probe{display:none}.metric{font-size:16px;display:inline}body{padding:4px}button{width:auto;margin:2px;padding:3px}small{margin:2px}</style>");
+    pi.events.emit("pi-desktop:app",{id,title:"Fixture "+id,location,html:compact,tools:{
+      refresh: async args => {
+        if(args.days!==7&&args.days!==30)throw Error("invalid range");
+        count+=args.days===30?30:1;
+        return {content:[{type:"text",text:"Updated"}],structuredContent:{count}};
+      }
+    }});
+  };
   pi.on("session_start",()=>{
     publish();
     // Exercise the existing native extension command surface, not the
@@ -45,9 +59,13 @@ export default function(pi) {
     pi.events.emit("pi-desktop:menu",{command:"remove-app-fixture",label:"Remove app fixture",location:"composer"});
     pi.events.emit("pi-desktop:menu",{command:"restore-app-fixture",label:"Restore app fixture",location:"composer"});
     pi.events.emit("pi-desktop:menu",{command:"finish-app-fixture",label:"Finish held app handler",location:"composer"});
+    for (const command of ["mount-app-surfaces","move-app-fixture","remove-app-surfaces"]) pi.events.emit("pi-desktop:menu",{command,label:command,location:"composer"});
   });
   pi.registerCommand("remove-app-fixture",{handler:async()=>pi.events.emit("pi-desktop:app",{id:"activity",html:null})});
   pi.registerCommand("restore-app-fixture",{handler:async()=>publish()});
+  pi.registerCommand("mount-app-surfaces",{handler:async()=>{for(const id of surfaces) publishSurface(id,id==="sidebar-extra"?"sidebar":id);}});
+  pi.registerCommand("move-app-fixture",{handler:async()=>publishSurface("header","sidebar")});
+  pi.registerCommand("remove-app-surfaces",{handler:async()=>{for(const id of surfaces) pi.events.emit("pi-desktop:app",{id,html:null});}});
   pi.registerCommand("finish-app-fixture",{handler:async()=>{
     finishHold?.();
     pi.events.emit("pi-desktop:status",{id:"held-app",text:null});
