@@ -26,7 +26,7 @@ declare global {
 const client = window.pi.client;
 // Optional build-time asset; absent in the official distribution.
 const logo = import.meta.glob<string>("./branding/logo.png", { eager: true, query: "?url", import: "default" })["./branding/logo.png"];
-const threadComponents = { ComposerExtra: () => <><ModelPicker /><ExtensionActions location="composer" /></> };
+const threadComponents = { ComposerExtra: () => <><ModelPicker /><ExtensionActions location="composer" /><PromptTemplates /></> };
 const ActionsUi = createContext<DesktopActions | null>(null);
 const AuthUi = createContext<{ revision: number; report: (error: unknown) => boolean }>({ revision: 0, report: () => false });
 
@@ -106,16 +106,22 @@ function DesktopActionsProvider({ children }: { children: ReactNode }) {
   return <ActionsUi.Provider value={snapshot?.threadId === threadId ? snapshot : null}>{children}</ActionsUi.Provider>;
 }
 
-function ExtensionActions({ location }: { location: ActionLocation }) {
+function useExtensionAction(location: ActionLocation) {
   const snapshot = useContext(ActionsUi);
-  const items = snapshot?.items.filter(item => item.location === location) ?? [];
   const [error, setError] = useState("");
-  if (!snapshot?.threadId || !items.length) return null;
-  const run = (command: string) => {
+  const run = (command: string, widgetId?: string) => {
+    if (!snapshot?.threadId) return;
     setError("");
-    void window.pi.runExtensionAction({ threadId: snapshot.threadId!, revision: snapshot.revision, command, location })
-      .catch(() => setError("Could not execute extension command."));
+    void window.pi.runExtensionAction({ threadId: snapshot.threadId, revision: snapshot.revision, command, location,
+      ...(widgetId === undefined ? {} : { widgetId }) }).catch(() => setError("Could not execute extension command."));
   };
+  return { snapshot, error, run };
+}
+
+function ExtensionActions({ location }: { location: ActionLocation }) {
+  const { snapshot, error, run } = useExtensionAction(location);
+  const items = snapshot?.items.filter(item => item.location === location) ?? [];
+  if (!snapshot?.threadId || !items.length) return null;
   const name = location[0]!.toUpperCase() + location.slice(1);
   return <section aria-label={name + " extensions"}
     className={location === "sidebar" ? "mt-2 flex flex-col gap-0.5 border-t pt-2" : location === "header" ? "ml-auto shrink-0" : "min-w-0"}>
@@ -134,15 +140,47 @@ function ExtensionActions({ location }: { location: ActionLocation }) {
   </section>;
 }
 
+function PromptTemplates() {
+  const snapshot = useContext(ActionsUi);
+  const aui = useAui();
+  const canInsert = useAuiState(s => s.composer.type === "thread" && s.composer.isEditing
+    && s.composer.submission === undefined && !s.thread.isRunning);
+  if (!snapshot?.prompts.length) return null;
+  return <select aria-label="Prompt templates" className="max-w-32 rounded-md border bg-background px-1 py-1 text-xs"
+    value="" disabled={!canInsert} onChange={event => {
+      const prompt = snapshot.prompts.find(item => item.id === event.target.value);
+      const composer = aui.composer.getState();
+      if (!prompt || !canInsert || composer.type !== "thread" || !composer.isEditing || composer.submission !== undefined) return;
+      aui.composer.setText(composer.text ? composer.text + "\n\n" + prompt.text : prompt.text);
+    }}>
+    <option value="" disabled>Prompts</option>
+    {snapshot.prompts.map(prompt => <option key={prompt.id} value={prompt.id}>{prompt.label}</option>)}
+  </select>;
+}
+
 function ExtensionWidgets({ location }: { location: WidgetLocation }) {
-  const widgets = useContext(ActionsUi)?.widgets.filter(widget => widget.location === location);
+  const { snapshot, error, run } = useExtensionAction(location);
+  const widgets = snapshot?.widgets.filter(widget => widget.location === location);
   if (!widgets?.length) return null;
   return <section aria-label={location === "sidebar" ? "Sidebar widgets" : "Composer widgets"}
     className={location === "sidebar" ? "mt-2 flex flex-col gap-2 border-t pt-2" : "max-h-32 shrink-0 overflow-auto border-t px-3 py-2 flex flex-wrap gap-2"}>
-    {widgets.map(widget => <div key={widget.id} className="min-w-0 max-w-full rounded-md border p-2 text-xs">
-      <div className="font-medium break-words">{widget.title}</div>
-      {widget.lines.map((line, index) => <div key={index} className="whitespace-pre-wrap break-words text-muted-foreground">{line}</div>)}
-    </div>)}
+    {widgets.map(widget => {
+      const key = snapshot?.threadId + ":" + widget.id;
+      const body = <>
+        {widget.lines.map((line, index) => <div key={index} className="whitespace-pre-wrap break-words text-muted-foreground">{line}</div>)}
+        {!!widget.actions?.length && <div className="mt-1 flex flex-wrap gap-1">
+          {widget.actions.map(action => <Button key={action.command} variant="outline" size="sm" className="h-auto min-w-0 whitespace-normal break-words px-2 py-1 text-xs"
+            disabled={!action.enabled} onClick={() => run(action.command, widget.id)}>{action.label}</Button>)}
+        </div>}
+      </>;
+      const style = "min-w-0 max-w-full rounded-md border p-2 text-xs";
+      return widget.collapsible ? <details key={key} open className={style}>
+        <summary className="cursor-pointer font-medium break-words">{widget.title}</summary>{body}
+      </details> : <div key={key} className={style}>
+        <div className="font-medium break-words">{widget.title}</div>{body}
+      </div>;
+    })}
+    {error && <p role="alert" className="text-destructive text-xs">{error}</p>}
   </section>;
 }
 

@@ -146,7 +146,9 @@ async function start(workspace: string, save: (update: Preferences) => void) {
     return desktopMenu.actions();
   });
   const actionRequest = z.object({ threadId: id, revision: z.number().int().nonnegative(),
-    command: z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9_.:-]{0,127}$/), location: z.enum(["sidebar", "composer", "header", "footer"]) }).strict();
+    command: z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9_.:-]{0,127}$/), location: z.enum(["sidebar", "composer", "header", "footer"]),
+    widgetId: z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9_.:-]{0,127}$/).optional() }).strict()
+    .refine(request => request.widgetId === undefined || request.location === "sidebar" || request.location === "composer");
   ipcMain.handle("pi:runExtensionAction", (event, raw) => {
     assertSender(event);
     const request = actionRequest.parse(raw);

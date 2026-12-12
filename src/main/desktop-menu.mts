@@ -1,7 +1,7 @@
 import type { MenuItemConstructorOptions } from "electron";
 import type { ExtensionFactory, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { z } from "zod";
-import type { DesktopActions, DesktopActionRequest, DesktopNotice } from "../shared/desktop-actions.js";
+import type { DesktopActions, DesktopActionRequest, DesktopNotice, DesktopWidget, WidgetAction } from "../shared/desktop-actions.js";
 
 const location = z.enum(["menu", "sidebar", "composer", "header", "footer"]);
 const contribution = z.object({
@@ -15,7 +15,19 @@ const contribution = z.object({
 const displayId = z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9_.:-]{0,127}$/);
 const plain = (max: number) => z.string().trim().min(1).max(max).regex(/^[^\x00-\x1f\x7f]+$/);
 const status = z.object({ id: displayId, text: plain(160).nullable() }).strict();
-const widget = z.object({ id: displayId, title: plain(120).optional(), lines: z.array(plain(240)).min(1).max(12).nullable(), location: z.enum(["sidebar", "composer"]).default("sidebar") }).strict();
+const widget = z.object({
+  id: displayId, title: plain(120).optional(),
+  lines: z.array(plain(240)).min(1).max(12).nullable(),
+  location: z.enum(["sidebar", "composer"]).default("sidebar"),
+  actions: z.array(z.object({ label: plain(120), command: displayId }).strict()).max(4)
+    .refine(items => new Set(items.map(item => item.command)).size === items.length).optional(),
+  collapsible: z.boolean().optional(),
+}).strict();
+const prompt = z.union([
+  z.object({ id: displayId, label: plain(120), text: z.string().min(1).max(8000)
+    .regex(/^[^\x00-\x08\x0b\x0c\x0e-\x1f\x7f]+$/).refine(text => text.trim().length > 0) }).strict(),
+  z.object({ id: displayId, text: z.null() }).strict(),
+]);
 const notice = z.object({ message: plain(240), type: z.enum(["info", "warning", "error"]).default("info") }).strict();
 type Contribution = { command: string; label: string; locations: z.output<typeof location>[] };
 
@@ -33,7 +45,8 @@ export function createDesktopMenu(changed: () => void, notify: (notice: DesktopN
   type Session = {
     items: Map<string, Contribution>;
     statuses: Map<string, DesktopActions["statuses"][number]>;
-    widgets: Map<string, DesktopActions["widgets"][number]>;
+    widgets: Map<string, Omit<DesktopWidget, "actions"> & { actions?: WidgetAction[] }>;
+    prompts: Map<string, DesktopActions["prompts"][number]>;
     exists: (command: string) => boolean;
     idle: () => boolean;
   };
@@ -47,7 +60,7 @@ export function createDesktopMenu(changed: () => void, notify: (notice: DesktopN
     let context: ExtensionContext | undefined;
     let id: string | undefined;
     const session: Session = {
-      items, statuses: new Map(), widgets: new Map(),
+      items, statuses: new Map(), widgets: new Map(), prompts: new Map(),
       exists: command => pi.getCommands().some(c => c.source === "extension" && c.name === command),
       idle: () => context?.isIdle() === true,
     };
@@ -72,8 +85,15 @@ export function createDesktopMenu(changed: () => void, notify: (notice: DesktopN
     pi.events.on("pi-desktop:widget", data => {
       const result = widget.safeParse(data);
       if (!result.success) return;
-      const { id: key, title, lines, location } = result.data;
-      if (update(session.widgets, key, lines === null ? null : { id: key, title: title ?? key, lines, location }) && id) refresh(id);
+      const { id: key, title, lines, location, actions, collapsible } = result.data;
+      if (update(session.widgets, key, lines === null ? null : { id: key, title: title ?? key, lines, location,
+        ...(actions === undefined ? {} : { actions }), ...(collapsible === undefined ? {} : { collapsible }) }) && id) refresh(id);
+    });
+    pi.events.on("pi-desktop:prompt", data => {
+      const result = prompt.safeParse(data);
+      if (!result.success) return;
+      const value = result.data;
+      if (update(session.prompts, value.id, value.text === null ? null : value) && id) refresh(id);
     });
     pi.events.on("pi-desktop:notify", data => {
       const result = notice.safeParse(data);
@@ -131,15 +151,24 @@ export function createDesktopMenu(changed: () => void, notify: (notice: DesktopN
       }
     }
     return { threadId: selected, revision, items,
-      statuses: [...(session?.statuses.values() ?? [])], widgets: [...(session?.widgets.values() ?? [])] };
+      statuses: [...(session?.statuses.values() ?? [])],
+      widgets: session ? [...session.widgets.values()].map(({ actions, ...widget }) => ({
+        ...widget, ...(actions === undefined ? {} : { actions: actions.filter(action => session.exists(action.command))
+          .map(action => ({ ...action, enabled: session.idle() })) }),
+      })) : [],
+      prompts: [...(session?.prompts.values() ?? [])] };
   };
   const runAction = async (request: DesktopActionRequest, run: RunCommand) => {
-    const { threadId, command, location } = request;
+    const { threadId, command, location, widgetId } = request;
     const session = sessions.get(threadId);
     if (!session) return;
+    const contributed = () => {
+      if (widgetId === undefined) return session.items.get(command)?.locations.includes(location) === true;
+      const widget = session.widgets.get(widgetId);
+      return widget?.location === location && widget.actions?.some(action => action.command === command) === true;
+    };
     const available = () => selected === threadId && revision === request.revision
-      && sessions.get(threadId) === session && session.items.get(command)?.locations.includes(location) === true
-      && session.exists(command) && session.idle();
+      && sessions.get(threadId) === session && contributed() && session.exists(command) && session.idle();
     if (available()) await run(threadId, command, available);
   };
   return { factory, select, remove, menu, actions, runAction };
