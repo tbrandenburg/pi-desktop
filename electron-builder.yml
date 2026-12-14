@@ -53,7 +53,7 @@ linux:
 # job) MUST also pass the separate `--universal` CLI flag, or this config's
 # `arch: [universal]` has no effect.
 mac:
-  icon: assets/icon.icns
+  icon: assets/icon.png
   category: public.app-category.developer-tools
   identity: null
   target:
