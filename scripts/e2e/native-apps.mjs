@@ -216,7 +216,13 @@ try {
   assert.equal(fixture.requests.length,beforeCommands+1);
   // All apps are mounted concurrently; each is independently interactive.
   for (const id of ids.slice(1)) {
-    await view(id).locator("#refresh").click();
+    // The guest handler is stateful (+1 per call); retry only the click when no
+    // handler result arrived, so a click lost during sidebar reflow cannot flake.
+    const done = view(id).locator("#status").filter({hasText:/^Native handler executed$/});
+    for (let attempt=0;attempt<3;attempt++) {
+      await view(id).locator("#refresh").click();
+      if (await done.waitFor({timeout:5000}).then(()=>true,()=>false)) break;
+    }
     await view(id).locator("#count").filter({hasText:/^43$/}).waitFor({timeout});
   }
   await shot("07-all-surfaces");
