@@ -7,10 +7,10 @@ import { expect, it } from "vitest";
 const packages = ["pi-ai", "pi-agent-core", "pi-coding-agent"];
 
 it.each([
-  [["1.7.0", "1.7.0", "1.7.0"], true],
-  [["1.7.0", "1.7.1", "1.7.0"], false],
-  [["^1.7.0", "^1.7.0", "^1.7.0"], false],
-  [["1.7.0", "1.7.0", undefined], false],
+  [["1.10.0", "1.10.0", "1.10.0"], true],
+  [["1.10.0", "1.10.1", "1.10.0"], false],
+  [["^1.10.0", "^1.10.0", "^1.10.0"], false],
+  [["1.10.0", "1.10.0", undefined], false],
 ])("checks exact SDK pins %j (valid=%s)", (versions, valid) => {
   const root = mkdtempSync(join(tmpdir(), "pi-lockstep-"));
   try {
@@ -22,7 +22,7 @@ it.each([
     ]));
     writeFileSync(join(root, "package.json"), JSON.stringify({ dependencies }));
     const run = () => execFileSync(process.execPath, [script], { stdio: "pipe" });
-    if (valid) expect(run().toString()).toContain("OK (1.7.0");
+    if (valid) expect(run().toString()).toContain("OK (1.10.0");
     else expect(run).toThrow(/identical exact stable version pins/);
   } finally {
     rmSync(root, { recursive: true, force: true });
