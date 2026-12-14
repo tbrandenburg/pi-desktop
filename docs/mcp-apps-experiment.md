@@ -6,7 +6,7 @@ Enable with `PI_DESKTOP_EXPERIMENTAL_MCP_APPS=1` (exact value `1`). With the fla
 
 ## Design
 
-No Pi, assistant-ui or react-pi dependency is patched. Everything uses public API of the pinned versions (Pi 1.7.0, `@assistant-ui/react` 0.15.40, `@assistant-ui/react-pi` 0.0.36).
+No Pi, assistant-ui or react-pi dependency is patched. Everything uses public API of the pinned versions (Pi 1.10.0, `@assistant-ui/react` 0.15.40, `@assistant-ui/react-pi` 0.0.36).
 
 | Concern | Mechanism |
 | --- | --- |
@@ -96,6 +96,23 @@ Rejected options: patching `@earendil-works/pi-coding-agent` or react-pi with `p
 ## Temporary workarounds vs. supported infrastructure
 
 Supported (shared with native apps): AppBridge, frame transport, scheme/CSP/lease store, lazy renderer chunk, preload/IPC validation. Temporary integration code that exists only because Pi or assistant-ui lack API: the transport wrapper (capability, `_meta` capture, visibility), argument-based result correlation, `loadDefaultTransport` (Pi file-path import), the `hiddenIn` mirror with its parity test, and the ToolFallback/ToolGroup overrides. Delete these as upstream gains the capabilities below.
+
+## Pi 1.7.0 to 1.10.0 re-evaluation
+
+Verified against the installed 1.10.0 packages (`node_modules/@earendil-works/pi-coding-agent/dist`, `pi-mcp/dist`). No workaround could be deleted: every integration point is unchanged for hosts.
+
+| Need | Pi 1.7.0 | Pi 1.10.0 public API | Remaining workaround | Minimum upstream requirement |
+| --- | --- | --- | --- | --- |
+| Client capability | None | `pi-mcp` `McpClientOptions.capabilities` (new, incl. `extensions`); not reachable: `McpExtensionOptions` has no `capabilities` and `runtime.js` builds `new McpClient({...})` without it | Transport wrapper edits `initialize` | `capabilities` on `McpExtensionOptions` |
+| `_meta` of tools/results | Dropped | Still dropped (`extensions/mcp/tools.js` strips `_meta`; `details` is `{server, tool}`) | Wrapper observes `tools/list` and `tools/call` replies | Pass `_meta` through in tool `details` |
+| Exact tool-call identity | None | `execute(_toolCallId, ...)` ignores the id | Argument-based join, fails closed for identical concurrent calls | Same `details` change plus the id |
+| Model visibility | Ignored | Ignored | Wire-level block by MCP tool name | Honor `_meta.ui.visibility` or a host filter |
+| Default transport factory | Private file path | `createMcpExtension({createTransport})` public; `createDefaultTransport` and `getMcpToolExposure` still only in `dist/extensions/mcp/*.js` (package `exports` blocks subpaths) | `loadDefaultTransport`, `hiddenIn` with parity test | Export both from the package root |
+| App tool calls through hooks | No route | `ctx.executeTool` only inside a running tool; `_executeNestedToolCall` private | Bypass of `tool_call` hooks, documented | Host-callable pipeline entry (hooks, permissions, trust) |
+| Authenticated resource reads | Via wrapper | `read_mcp_resource` filters `ui://`; `McpServerConnection.readResource` not exported | Wrapper sends `resources/read` | Host handle to a server connection |
+| Stateless protocol `2026-07-28` | n/a | `McpClient` `protocol: "auto"` (initialize first), capabilities in per-request `_meta` | Unsupported, fails closed | Resolved by a `capabilities` option |
+
+Security review of 1.10.0 (independent, five new real-Pi-extension tests in `src/main/mcp-apps/pi-integration.test.mts`): no Critical/High finding. App-only tools stay unreachable for Pi-originated calls including collision-hashed names; identical concurrent calls bind to no app; sessions with the same server name are isolated. Low: a stale buffered result could bind to a later identical call whose JSON-RPC call failed (reasoned, not reproduced); no per-thread cap on renderer-created frames. Medium (unchanged): guest tool calls bypass Pi hooks.
 
 ## Upstream blockers before production
 
