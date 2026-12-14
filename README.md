@@ -11,7 +11,7 @@
 [![npm](https://img.shields.io/npm/v/%40tbrandenburg%2Fpi-desktop)](https://www.npmjs.com/package/@tbrandenburg/pi-desktop)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![Node](https://img.shields.io/badge/node-%3E%3D22.19-brightgreen)](.nvmrc)
-[![Pi](https://img.shields.io/badge/Pi-1.7.0-blue)](https://github.com/earendil-works/pi)
+[![Pi](https://img.shields.io/badge/Pi-1.10.0-blue)](https://github.com/earendil-works/pi)
 [![assistant-ui](https://img.shields.io/badge/assistant--ui-0.15.40-blue)](https://github.com/assistant-ui/assistant-ui)
 [![Electron](https://img.shields.io/badge/electron-45-9feaf9?logo=electron&logoColor=black)](package.json)
 [![PRs Welcome](https://img.shields.io/badge/PRs-welcome-brightgreen.svg)](CONTRIBUTING.md)
@@ -286,7 +286,7 @@ a new session. This can create an empty conversation in the sidebar.
 > Not every tool call requires confirmation. Pi's native trust store and
 > global policy govern project-local resources in the current development
 > version. See [project trust](docs/project-trust.md) and
-> [Pi security](https://github.com/earendil-works/pi/blob/v1.7.0/packages/coding-agent/docs/security.md).
+> [Pi security](https://github.com/earendil-works/pi/blob/v1.10.0/packages/coding-agent/docs/security.md).
 > Install only extensions you trust.
 >
 > A startup security warning reminds users of this access on every launch.

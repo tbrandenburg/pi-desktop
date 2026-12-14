@@ -53,7 +53,7 @@ it.each([3, -1])("quits rather than bypassing acknowledgment for response %s", a
 it("opens only the upstream security guide and returns to the warning", async () => {
   const { show, open } = prompts(2, 0);
   expect(await showSecurityNotice("App", show, open)).toBe("continue");
-  expect(open).toHaveBeenCalledExactlyOnceWith("https://github.com/earendil-works/pi/blob/v1.7.0/packages/coding-agent/docs/security.md");
+  expect(open).toHaveBeenCalledExactlyOnceWith("https://github.com/earendil-works/pi/blob/v1.10.0/packages/coding-agent/docs/security.md");
   expect(show).toHaveBeenCalledTimes(2);
 });
 

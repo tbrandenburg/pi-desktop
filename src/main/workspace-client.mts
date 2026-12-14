@@ -3,7 +3,7 @@ import { z } from "zod";
 import { AsyncLocalStorage } from "node:async_hooks";
 import type { ExtensionFactory } from "@earendil-works/pi-coding-agent";
 
-// Pi 1.7 does not export its TUI-only command list through the SDK.
+// Pi 1.10 does not export its TUI-only command list through the SDK.
 // Keep this fallback aligned with the pinned SDK's docs/slash-commands.md.
 const unsupported = new Set([
   "settings", "model", "thinking", "scoped-models", "login", "logout", "llama",

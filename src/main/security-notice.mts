@@ -1,8 +1,8 @@
 import type { MessageBoxOptions, MessageBoxReturnValue } from "electron";
 
-export const piSecurityGuide = "https://github.com/earendil-works/pi/blob/v1.7.0/packages/coding-agent/docs/security.md";
-export const piSettingsGuide = "https://github.com/earendil-works/pi/blob/v1.7.0/packages/coding-agent/docs/settings.md";
-export const piIsolationGuide = "https://github.com/earendil-works/pi/blob/v1.7.0/packages/coding-agent/docs/containerization.md";
+export const piSecurityGuide = "https://github.com/earendil-works/pi/blob/v1.10.0/packages/coding-agent/docs/security.md";
+export const piSettingsGuide = "https://github.com/earendil-works/pi/blob/v1.10.0/packages/coding-agent/docs/settings.md";
+export const piIsolationGuide = "https://github.com/earendil-works/pi/blob/v1.10.0/packages/coding-agent/docs/containerization.md";
 
 export async function showSecurityNotice(
   name: string,
