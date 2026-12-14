@@ -21,7 +21,7 @@ describe("Electron workspace authorization with real Pi sessions", () => {
     const agentDir = join(root, "agent");
     await Promise.all([workspace, other, agentDir].map(p => mkdir(p, { recursive: true })));
     function seed(cwd: string, title: string) {
-      // Pi 1.7's documented session location for this absolute cwd.
+      // Pi 1.10's documented session location for this absolute cwd.
       const dir = join(agentDir, "sessions", "--" + cwd.replace(/^[/\\]/, "").replace(/[/\\:]/g, "-") + "--");
       const session = SessionManager.create(cwd, dir);
       session.appendMessage({ role: "user", content: title, timestamp: Date.now() });

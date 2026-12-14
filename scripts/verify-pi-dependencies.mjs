@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Pi 1.7.0 ships undici 8.12.4 and brace-expansion 5.0.12 directly,
+// Pi 1.10.0 ships undici 8.12.4 and brace-expansion 5.0.12 directly,
 // and no longer directly depends on glob. Keep the cross-spawn and
 // minimatch security overrides. Unlike the pre-1.x workaround, verify
 // the real installed graph rather than replacing tarballs or rewriting
@@ -33,10 +33,10 @@ function verify(from, name, minimum) {
 verify(agentRequire, "cross-spawn", "7.1.2");
 verify(agentRequire, "undici", "8.12.4");
 verify(agentRequire, "brace-expansion", "5.0.12");
-const minimatchRequire = verify(agentRequire, "minimatch", "11.0.8");
+const minimatchRequire = verify(agentRequire, "minimatch", "11.0.10");
 verify(minimatchRequire, "brace-expansion", "5.0.12");
 verify(minimatchRequire, "@isaacs/nonrecursive-glob-match", "1.1.0");
 const { minimatch } = agentRequire("minimatch");
 assert.equal(minimatch("src/renderer/index.html", "src/renderer/*.html"), true);
 assert.equal(minimatch("src/main/index.mts", "src/renderer/*.html"), false);
-console.log("Pi 1.7 dependency security and resolution checks passed.");
+console.log("Pi 1.10 dependency security and resolution checks passed.");

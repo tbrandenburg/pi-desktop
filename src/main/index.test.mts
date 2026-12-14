@@ -313,7 +313,7 @@ it("opens native Pi documentation and resets the warning without changing other 
   const help = (menuTemplate as Item[]).find(item => item.role === "help")!.submenu!;
   for (const [label, file] of [["Pi security guide", "security.md"], ["Pi settings", "settings.md"], ["Pi sandboxing and isolation", "containerization.md"]]) {
     help.find(item => item.label === label)!.click!();
-    expect(shell.external.openExternal).toHaveBeenLastCalledWith("https://github.com/earendil-works/pi/blob/v1.7.0/packages/coding-agent/docs/" + file);
+    expect(shell.external.openExternal).toHaveBeenLastCalledWith("https://github.com/earendil-works/pi/blob/v1.10.0/packages/coding-agent/docs/" + file);
   }
   const prefs = join(root, ".pi-desktop", "preferences.json");
   const previous = JSON.parse(await readFile(prefs, "utf8"));
