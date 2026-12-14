@@ -4,4 +4,4 @@ Pi Desktop uses the same Pi `trust.json` store and global `defaultProjectTrust` 
 
 The decision applies to all sessions in that selected workspace until restart; change a saved decision using Pi's CLI and restart the desktop. The SDK's public exports expose the store and resource check, but not the CLI's complete extension-driven `project_trust` resolver. The desktop intentionally does not implement that event or its parent-folder/session-only prompt choices.
 
-Project trust controls resource loading, not filesystem or tool permissions. It does not sandbox Pi's tools or protect against instructions in AGENTS.md. See [Pi security documentation](https://github.com/earendil-works/pi/blob/v1.7.0/packages/coding-agent/docs/security.md).
+Project trust controls resource loading, not filesystem or tool permissions. It does not sandbox Pi's tools or protect against instructions in AGENTS.md. See [Pi security documentation](https://github.com/earendil-works/pi/blob/v1.10.0/packages/coding-agent/docs/security.md).

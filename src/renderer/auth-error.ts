@@ -1,4 +1,4 @@
-// Pi 1.7 exposes these preflight failures as error text, not typed auth errors.
+// Pi 1.10 exposes these preflight failures as error text, not typed auth errors.
 // Keep the compatibility mapping at the desktop presentation boundary. Do not
 // classify arbitrary provider HTTP errors (401/403 can have other causes).
 export function missingApiKey(error: string): { provider?: string } | undefined {
