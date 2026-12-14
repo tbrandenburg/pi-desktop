@@ -19,7 +19,11 @@ See [pi-desktop-distribution-template](https://github.com/tbrandenburg/pi-deskto
 
 Use electron-builder's `productName` and `extraMetadata.productName` consistently.
 The window title and visible header use Electron's application name; no additional
-name setting is necessary. Platform application icons remain packaging assets.
+name setting is necessary. For application icon branding, replace
+`assets/icon.png` in the disposable upstream checkout with a square PNG
+(1024×1024 recommended, at least 512×512). Electron-builder generates the
+platform icons for Windows, Linux and macOS from that single image. If omitted,
+the upstream PNG remains the default. No separate ICO or ICNS is needed.
 
 Before `npm run build` in the disposable upstream checkout, optionally stage:
 
