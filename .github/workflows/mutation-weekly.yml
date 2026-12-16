@@ -2,12 +2,39 @@ name: Mutation Testing (Weekly)
 
 "on":
   workflow_dispatch: {}
+  pull_request:
+    paths:
+      - ".github/workflows/mutation-weekly.yml"
+      - "stryker.config.mjs"
+      - "package*.json"
+      - "tsconfig*.json"
+      - "vitest.config.*"
+      - ".nvmrc"
   schedule:
     # Monday 03:00 UTC
     - cron: "0 3 * * 1"
 
 jobs:
+  mutation-dry-run:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: '.nvmrc'
+          cache: 'npm'
+      - run: npm ci
+      # Exercise instrumentation, sandbox setup and the initial test run only.
+      - run: npm run test:mutation -- --dryRunOnly
+
   mutation:
+    if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -21,18 +48,22 @@ jobs:
       - run: npm ci
       - run: npm run test:mutation
       - uses: actions/upload-artifact@v7
-        if: always()
+        if: ${{ !cancelled() && hashFiles('reports/mutation/**') != '' }}
         with:
           name: mutation-report
           path: reports/mutation
           retention-days: 30
       - name: File/update mutation gap issues
-        if: always()
+        if: success()
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
+          if [ ! -s reports/mutation/mutation.json ]; then
+            echo "::error::Stryker completed without a mutation JSON report"
+            exit 1
+          fi
           gh label create mutation-gap \
             --description "Weak or regressed Stryker mutation coverage for a file" \
             --color c2e0c6 || true
