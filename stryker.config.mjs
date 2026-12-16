@@ -6,6 +6,11 @@ export default {
   $schema: "./node_modules/@stryker-mutator/core/schema/stryker-schema.json",
   packageManager: "npm",
   testRunner: "vitest",
+  // Stryker 10.1.1 uses the legacy TypeScript JS API to rewrite tsconfig
+  // extends/references. TypeScript 7 no longer exposes that API, and Vitest
+  // does not need the rewrite. Keep the real tsconfig in the sandbox unchanged.
+  // Remove this non-existent path when upstream fixes stryker-js#6111.
+  tsconfigFile: "no-tsconfig-rewrite",
   plugins: ["@stryker-mutator/vitest-runner"],
   // Electron bootstrap is covered by the real packaged CDP smoke; the
   // authorization module remains a mutation target. Upstream code is unmodified.
