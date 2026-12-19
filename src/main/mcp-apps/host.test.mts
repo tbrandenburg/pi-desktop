@@ -220,3 +220,38 @@ it("given the Pi extension when registered then it hooks results, agent end and 
   extension({ on: (name: string) => { events.push(name); } } as never);
   expect(events.sort()).toEqual(["agent_end", "session_shutdown", "tool_result"]);
 });
+
+it("given two threads with identical tool call ids and arguments when each loads and calls then neither sees the other's content or lease", async () => {
+  const handlers = new Map<string, Handler>();
+  const host = createAppsHost();
+  host.register({ ipc: { handle: (name: string, fn: unknown) => handlers.set(name, fn as Handler) }, assertSender: () => undefined, owned: async () => undefined } as never);
+  const call = (name: string, raw: unknown) => handlers.get("pi:mcpApps:" + name)!({}, raw);
+  const requests: Record<string, string[]> = { "thread-1": [], "thread-2": [] };
+  for (const id of ["thread-1", "thread-2"]) {
+    const session = createAppsSession();
+    session.link("demo", {
+      tools: new Map([["bump", { visibility: ["app"], explicitApp: true }], ["show", { resourceUri: "ui://demo/a", visibility: ["model", "app"], explicitApp: false }]]),
+      hidden: () => false,
+      request: async (method: string) => {
+        requests[id]!.push(method);
+        return method === "resources/read" ? { contents: [{ uri: "ui://demo/a", mimeType: APP_MIME, text: "<p>" + id + "</p>" }] } : { content: [] };
+      },
+    });
+    session.recordResult("demo", "show", {}, { content: [] });
+    session.onToolResult({ toolCallId: "call-1", input: {}, details: { server: "demo", tool: "show" } });
+    host.sessions.set(id, session);
+  }
+  const load = async (threadId: string) => (await call("loadResource", { threadId, toolCallId: "call-1", uri: "ui://demo/a" }) as { url: string }).url;
+  const url1 = await load("thread-1");
+  const url2 = await load("thread-2");
+  expect(await host.frames.serve(url1).text()).toBe("<p>thread-1</p>");
+  expect(await host.frames.serve(url2).text()).toBe("<p>thread-2</p>");
+  const bump = { toolCallId: "call-1", name: "bump" };
+  await expect(call("callTool", { ...bump, threadId: "thread-2", url: url1 })).rejects.toThrow("not available to apps");
+  await expect(call("callTool", { ...bump, threadId: "thread-1", url: url2 })).rejects.toThrow("not available to apps");
+  expect(requests["thread-2"]).toEqual(["resources/read"]);
+  expect(requests["thread-1"]).toEqual(["resources/read"]);
+  await call("callTool", { ...bump, threadId: "thread-1", url: url1 });
+  expect(requests["thread-1"]).toEqual(["resources/read", "tools/call"]);
+  expect(requests["thread-2"]).toEqual(["resources/read"]);
+});
