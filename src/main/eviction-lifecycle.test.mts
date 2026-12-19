@@ -35,10 +35,10 @@ it("emits native extension shutdown before reopening an evicted persisted thread
     },
   });
   try {
-    await client.sendMessage(id, { content: "/lifecycle-check" });
+    await client.setThinkingLevel(id, "off");
     expect(events).toEqual(["start"]);
     await getPiThreadSupervisor().evictThread(id);
-    await client.sendMessage(id, { content: "/lifecycle-check" });
+    await client.setThinkingLevel(id, "off");
     console.log("EVICTION_NATIVE_LIFECYCLE", JSON.stringify(events));
     expect((await client.getThread(id)).messages.some(message =>
       message.role === "user" && JSON.stringify(message.content).includes("Lifecycle fixture"))).toBe(true);
