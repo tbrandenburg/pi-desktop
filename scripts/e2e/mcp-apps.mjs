@@ -1,7 +1,7 @@
 // Packaged-app acceptance for the experimental MCP Apps host. Real Pi, MCP stdio server, preload and IPC;
 // only the model provider is the deterministic fixture. Run after `npm run pack`.
 import assert from "node:assert/strict";
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -10,7 +10,7 @@ import { startFixture } from "./provider-fixture.mjs";
 
 const out = resolve(process.env.E2E_OUTPUT_DIR ?? "e2e-artifacts");
 const root = await mkdtemp(join(tmpdir(), "pi-desktop-mcp-apps-"));
-const dirs = Object.fromEntries(["home", "config", "cache", "data", "agent", "workspace", "other", "user-data"].map(n => [n, join(root, n)]));
+const dirs = Object.fromEntries(["home", "config", "cache", "data", "agent", "workspace", "other", "locked", "user-data"].map(n => [n, join(root, n)]));
 const base = Object.fromEntries(["PATH", "DISPLAY", "XAUTHORITY", "LANG", "LC_ALL", "LD_LIBRARY_PATH"].filter(k => process.env[k]).map(k => [k, process.env[k]]));
 Object.assign(base, { HOME: dirs.home, XDG_CONFIG_HOME: dirs.config, XDG_CACHE_HOME: dirs.cache, XDG_DATA_HOME: dirs.data,
   PI_CODING_AGENT_DIR: dirs.agent, PI_OFFLINE: "1", PI_E2E_GATEWAY_KEY: "fixture-key" });
@@ -18,13 +18,14 @@ const timeout = 30000;
 let fixture, app, page;
 const errors = [];
 
+// experimental: false (off), "render" (flag only), true (flag plus app tool-call opt-in).
 async function launch(workspace, experimental) {
   errors.length = 0;
   app = await electron.launch({
     executablePath: resolve("release/linux-unpacked/pi-desktop"),
     args: [workspace, "--user-data-dir=" + dirs["user-data"], "--disable-gpu", ...(process.env.E2E_ELECTRON_ARGS?.split(" ").filter(Boolean) ?? [])],
     colorScheme: null, chromiumSandbox: false, timeout: 45000,
-    env: { ...base, ...(experimental ? { PI_DESKTOP_EXPERIMENTAL_MCP_APPS: "1" } : {}) },
+    env: { ...base, ...(experimental ? { PI_DESKTOP_EXPERIMENTAL_MCP_APPS: "1" } : {}), ...(experimental === true ? { PI_DESKTOP_EXPERIMENTAL_MCP_APP_TOOL_CALLS: "1" } : {}) },
   });
   page = await app.firstWindow({ timeout: 45000 });
   page.on("pageerror", e => errors.push(e.message));
@@ -65,8 +66,9 @@ try {
   await Promise.all([out, ...Object.values(dirs)].map(p => mkdir(p, { recursive: true })));
   await writeFile(join(dirs["user-data"], "preferences.json"), JSON.stringify({ dismissSecurityNotice: true }));
   fixture = await startFixture();
+  const audit = join(root, "tool-calls.log");
   await writeFile(join(dirs.agent, "mcp.json"), JSON.stringify({ mcpServers: { appdemo: {
-    command: process.execPath, args: [fileURLToPath(new URL("./mcp-apps-fixture.mjs", import.meta.url))],
+    command: process.execPath, args: [fileURLToPath(new URL("./mcp-apps-fixture.mjs", import.meta.url)), audit],
     toolExposure: { show: "direct", broken: "direct" },
   } } }));
   await writeFile(join(dirs.agent, "models.json"), JSON.stringify({ providers: { app: {
@@ -85,7 +87,28 @@ try {
   assert.equal((await mainFetch("pi-desktop-app://off/")).status, 404, "Flag off: the shared scheme serves no MCP frame");
   await close();
 
-  // Feature on.
+  // Flag on, app tool-call opt-in off: the app renders with its input and result, but guest calls are denied and never reach the server.
+  await rm(audit, { force: true });
+  await launch(dirs.locked, "render");
+  await prompt("E2E_MCP_APP", "MCP app yes verified.");
+  const denied = page.locator('[data-slot="mcp-app-frame"]');
+  await denied.waitFor({ timeout });
+  await page.waitForFunction(() => document.querySelector('[data-slot="mcp-app-frame"]')?.getAttribute("src")?.startsWith("pi-desktop-app://"), undefined, { timeout });
+  await shot("calls-disabled");
+  const lockedGuest = guestFrame();
+  assert(lockedGuest, "Guest frame must render with app tool calls disabled");
+  await lockedGuest.locator("#structured").filter({ hasText: "structured:APP_ONLY_SECRET_7f3a;meta:undefined" }).waitFor({ timeout });
+  const callsBefore = (await readFile(audit, "utf8")).split("\n").filter(Boolean);
+  assert.deepEqual(callsBefore, ["show"], "Only the model's own call reached the server");
+  await lockedGuest.locator("#bump").click();
+  await lockedGuest.locator("#out").filter({ hasText: /^denied:Tool not available$/ }).waitFor({ timeout });
+  const [lockedThread] = await page.evaluate(() => window.pi.client.listThreads());
+  await rejects(page.evaluate(([id, url]) => window.pi.mcpApps.callTool(id, "unused", url, "bump", {}), [lockedThread.id, await denied.getAttribute("src")]), /app tool calls are disabled/);
+  assert.deepEqual((await readFile(audit, "utf8")).split("\n").filter(Boolean), callsBefore, "A denied app call must not reach the server");
+  await close();
+  await rm(audit);
+
+  // Feature on, app tool calls opted in.
   await launch(dirs.workspace, true);
   await prompt("E2E_MCP_APP", "MCP app yes verified.");
   const iframe = page.locator('[data-slot="mcp-app-frame"]');

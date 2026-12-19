@@ -98,8 +98,10 @@ as Windows, Linux and macOS binaries — without forking or patching pi-desktop.
   Pi's MCP tools. Live turns only, HTML apps only, no network access for the
   app, never enabled in official builds by default and not for production use.
   Shares the sandboxed AppBridge renderer with native sidebar apps but keeps its
-  own authorization (guest tool calls bypass Pi's permission hooks; see the
-  limits). See [MCP Apps experiment](docs/mcp-apps-experiment.md).
+  own authorization. App-initiated tool calls are disabled by default because
+  they bypass Pi's `tool_call` hooks, permission extensions and approvals; a
+  second opt-in, `PI_DESKTOP_EXPERIMENTAL_MCP_APP_TOOL_CALLS=1` (requires the
+  first flag), enables them, states the bypass in the startup security notice and logs a warning. See [MCP Apps experiment](docs/mcp-apps-experiment.md).
 
 ## UI extendability
 

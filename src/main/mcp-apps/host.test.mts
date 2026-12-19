@@ -1,22 +1,23 @@
 import { expect, it, vi } from "vitest";
-import { createAppsHost, mcpAppsEnabled } from "./host.mjs";
+import { createAppsHost, mcpAppsEnabled, mcpAppToolCallsEnabled } from "./host.mjs";
 import { APP_MIME } from "./types.mjs";
 import { createAppsSession } from "./session.mjs";
 
 type Handler = (event: unknown, raw: unknown) => Promise<unknown>;
-const setup = (allowed = "thread-1") => {
+const setup = (allowed = "thread-1", appToolCalls = true) => {
   const handlers = new Map<string, Handler>();
-  const host = createAppsHost();
+  const host = createAppsHost({ appToolCalls });
   const assertSender = vi.fn((event: unknown) => { if ((event as { bad?: boolean }).bad) throw new Error("Untrusted IPC sender"); });
   const owned = vi.fn(async (id: unknown) => { if (id !== allowed) throw new Error("Thread not in selected workspace"); });
   host.register({ ipc: { handle: (name: string, fn: unknown) => handlers.set(name, fn as Handler) }, assertSender, owned } as never);
   const call = (name: string, raw: unknown, event: unknown = {}) => handlers.get("pi:mcpApps:" + name)!(event, raw);
+  const request = vi.fn(async (method: string) => method === "resources/read"
+    ? { contents: [{ uri: "ui://demo/a", mimeType: APP_MIME, text: "<p>app</p>" }] } : { content: [] });
   const session = createAppsSession();
   session.link("demo", {
     tools: new Map([["bump", { visibility: ["app"], explicitApp: true }], ["show", { resourceUri: "ui://demo/a", visibility: ["model", "app"], explicitApp: false }]]),
     hidden: () => false,
-    request: vi.fn(async (method: string) => method === "resources/read"
-      ? { contents: [{ uri: "ui://demo/a", mimeType: APP_MIME, text: "<p>app</p>" }] } : { content: [] }),
+    request,
   });
   session.recordResult("demo", "show", {}, { content: [] });
   session.onToolResult({ toolCallId: "call-1", input: {}, details: { server: "demo", tool: "show" } });
@@ -25,7 +26,7 @@ const setup = (allowed = "thread-1") => {
   host.sessions.set("thread-1", session);
   const mount = async (toolCallId = "call-1", threadId = "thread-1") =>
     (await call("loadResource", { threadId, toolCallId, uri: "ui://demo/a" }) as { url: string }).url;
-  return { host, call, assertSender, owned, mount, session };
+  return { host, call, assertSender, owned, mount, session, request };
 };
 
 it("given the flag when read from the environment then only the exact value 1 enables the host", () => {
@@ -146,7 +147,7 @@ it("given a load in flight on one thread when another thread is dropped then the
 });
 
 it("given a late shutdown of a replaced same-id session when it fires then the live successor keeps its state", async () => {
-  const host = createAppsHost();
+  const host = createAppsHost({ appToolCalls: true });
   const hooks = async () => {
     const handlers = new Map<string, (event: unknown, ctx: unknown) => void>();
     const { extension } = await host.session();
@@ -214,7 +215,7 @@ it("given oversized tool arguments from a guest when forwarded then the bridge r
 });
 
 it("given the Pi extension when registered then it hooks results, agent end and session shutdown", async () => {
-  const host = createAppsHost();
+  const host = createAppsHost({ appToolCalls: true });
   const { extension } = await host.session();
   const events: string[] = [];
   extension({ on: (name: string) => { events.push(name); } } as never);
@@ -223,7 +224,7 @@ it("given the Pi extension when registered then it hooks results, agent end and 
 
 it("given two threads with identical tool call ids and arguments when each loads and calls then neither sees the other's content or lease", async () => {
   const handlers = new Map<string, Handler>();
-  const host = createAppsHost();
+  const host = createAppsHost({ appToolCalls: true });
   host.register({ ipc: { handle: (name: string, fn: unknown) => handlers.set(name, fn as Handler) }, assertSender: () => undefined, owned: async () => undefined } as never);
   const call = (name: string, raw: unknown) => handlers.get("pi:mcpApps:" + name)!({}, raw);
   const requests: Record<string, string[]> = { "thread-1": [], "thread-2": [] };
@@ -254,4 +255,21 @@ it("given two threads with identical tool call ids and arguments when each loads
   await call("callTool", { ...bump, threadId: "thread-1", url: url1 });
   expect(requests["thread-1"]).toEqual(["resources/read", "tools/call"]);
   expect(requests["thread-2"]).toEqual(["resources/read"]);
+});
+
+it("given the second opt-in when read from the environment then it needs both exact flags", () => {
+  const both = { PI_DESKTOP_EXPERIMENTAL_MCP_APPS: "1", PI_DESKTOP_EXPERIMENTAL_MCP_APP_TOOL_CALLS: "1" };
+  expect(mcpAppToolCallsEnabled(both)).toBe(true);
+  expect(mcpAppToolCallsEnabled({ PI_DESKTOP_EXPERIMENTAL_MCP_APP_TOOL_CALLS: "1" })).toBe(false);
+  for (const value of [undefined, "", "0", "true"]) expect(mcpAppToolCallsEnabled({ ...both, PI_DESKTOP_EXPERIMENTAL_MCP_APP_TOOL_CALLS: value })).toBe(false);
+});
+
+it("given app tool calls not opted in when an app renders and calls a visible tool then it is denied and no request is sent", async () => {
+  const { call, request } = setup("thread-1", false);
+  const loaded = await call("loadResource", { threadId: "thread-1", toolCallId: "call-1", uri: "ui://demo/a" }) as { url: string; input: unknown };
+  expect(loaded.input).toEqual({});
+  const reads = request.mock.calls.length;
+  await expect(call("callTool", { threadId: "thread-1", toolCallId: "call-1", url: loaded.url, name: "bump", arguments: {} }))
+    .rejects.toThrow(/^Tool not available to apps: app tool calls are disabled$/);
+  expect(request.mock.calls.length).toBe(reads);
 });

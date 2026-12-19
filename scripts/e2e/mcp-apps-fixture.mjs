@@ -1,4 +1,5 @@
 // Test-only MCP stdio server with an MCP App. No network or credentials.
+import { appendFileSync } from "node:fs";
 import { createInterface } from "node:readline";
 
 const URI = "ui://appdemo/counter";
@@ -55,6 +56,8 @@ for await (const line of createInterface({ input: process.stdin })) {
   if (!Object.hasOwn(request, "id")) continue;
   const reply = { jsonrpc: "2.0", id: request.id };
   const params = request.params ?? {};
+  // Optional audit log (argv[2]) of every tool call that reached the server.
+  if (request.method === "tools/call" && process.argv[2]) appendFileSync(process.argv[2], params.name + "\n");
   if (request.method === "initialize") {
     capable = params.capabilities?.extensions?.["io.modelcontextprotocol/ui"]?.mimeTypes?.includes(MIME) === true;
     reply.result = { protocolVersion: params.protocolVersion, capabilities: { tools: {} }, serverInfo: { name: "appdemo", version: "1.0.0" } };

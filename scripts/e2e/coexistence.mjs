@@ -16,7 +16,7 @@ const root = await mkdtemp(join(tmpdir(), "pi-desktop-coexistence-"));
 const dirs = Object.fromEntries(["home", "config", "cache", "data", "agent", "workspace", "user-data"].map(n => [n, join(root, n)]));
 const env = Object.fromEntries(["PATH", "DISPLAY", "XAUTHORITY", "LANG", "LC_ALL", "LD_LIBRARY_PATH"].filter(k => process.env[k]).map(k => [k, process.env[k]]));
 Object.assign(env, { HOME: dirs.home, XDG_CONFIG_HOME: dirs.config, XDG_CACHE_HOME: dirs.cache, XDG_DATA_HOME: dirs.data,
-  PI_CODING_AGENT_DIR: dirs.agent, PI_OFFLINE: "1", PI_E2E_GATEWAY_KEY: "fixture-key", PI_DESKTOP_EXPERIMENTAL_MCP_APPS: "1" });
+  PI_CODING_AGENT_DIR: dirs.agent, PI_OFFLINE: "1", PI_E2E_GATEWAY_KEY: "fixture-key", PI_DESKTOP_EXPERIMENTAL_MCP_APPS: "1", PI_DESKTOP_EXPERIMENTAL_MCP_APP_TOOL_CALLS: "1" });
 const timeout = 30000;
 const lazyChunk = /(?:^|[\\/])(?:native-app|mcp-app-frame|guest-frame)-[^/]+\.js(?:$|\?)/;
 const errors = [];

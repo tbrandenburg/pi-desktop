@@ -18,4 +18,6 @@ export interface McpAppsBridge {
 
 export const MCP_APPS_ARGUMENT = "--pi-desktop-experimental-mcp-apps";
 export const MCP_APPS_FLAG = "PI_DESKTOP_EXPERIMENTAL_MCP_APPS";
+export const MCP_APP_CALLS_FLAG = "PI_DESKTOP_EXPERIMENTAL_MCP_APP_TOOL_CALLS";
+export const MCP_APP_CALLS_DISABLED = APP_DENIED + " to apps: app tool calls are disabled";
 export const MCP_APP_DENIED = APP_DENIED + " to apps of this server";

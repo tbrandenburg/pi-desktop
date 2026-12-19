@@ -1,7 +1,7 @@
 import type { ExtensionFactory, McpTransportFactory } from "@earendil-works/pi-coding-agent";
 import type { IpcMainInvokeEvent } from "electron";
 import { z } from "zod";
-import { MCP_APPS_FLAG, MCP_APP_DENIED } from "../../shared/mcp-apps.js";
+import { MCP_APPS_FLAG, MCP_APP_CALLS_DISABLED, MCP_APP_CALLS_FLAG, MCP_APP_DENIED } from "../../shared/mcp-apps.js";
 import { AppError, FAILED } from "./types.mjs";
 import { createFrames } from "../app-frames.mjs";
 import { createAppsSession, type AppsSession } from "./session.mjs";
@@ -9,11 +9,14 @@ import { createAppsTransportFactory, loadDefaultTransport } from "./transport.mj
 
 export const mcpAppsEnabled = (env: NodeJS.ProcessEnv = process.env) => env[MCP_APPS_FLAG] === "1";
 
+/** Second opt-in: guest-initiated tool calls bypass Pi's tool_call hooks, so they stay off unless explicitly enabled. */
+export const mcpAppToolCallsEnabled = (env: NodeJS.ProcessEnv = process.env) => mcpAppsEnabled(env) && env[MCP_APP_CALLS_FLAG] === "1";
+
 interface IpcLike { handle(channel: string, listener: (event: IpcMainInvokeEvent, ...args: unknown[]) => unknown): void }
 interface Deps { ipc: IpcLike; assertSender(event: IpcMainInvokeEvent): void; owned(threadId: unknown): Promise<unknown> }
 
 /** Experimental, flag-gated MCP Apps host state. Never constructed when the flag is off. */
-export function createAppsHost() {
+export function createAppsHost(options: { appToolCalls?: boolean } = {}) {
   type Lease = { toolCallId: string; session: AppsSession };
   const frames = createFrames<Lease>();
   const sessions = new Map<string, AppsSession>();
@@ -81,6 +84,7 @@ export function createAppsHost() {
       // The exact lease (thread, tool call, live session, still mounted) must hold before and after the call.
       handle("callTool", base.extend({ url: z.string().max(256), name: id, arguments: z.record(z.string(), z.unknown()).refine(args => JSON.stringify(args).length <= 100_000, "Arguments too large").optional() }).strict(),
         async input => {
+          if (!options.appToolCalls) throw new AppError(MCP_APP_CALLS_DISABLED);
           const live = session(input.threadId);
           const lease = frames.lookup(input.url);
           const current = () => lease && frames.lookup(input.url) === lease && lease.threadId === input.threadId &&

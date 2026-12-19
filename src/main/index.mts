@@ -13,7 +13,7 @@ import { configureUserData } from "./user-data.mjs";
 import { readPreferences, writePreferences, type Preferences } from "./preferences.mjs";
 import { canonicalDirectory, selectWorkspace } from "./workspace-selection.mjs";
 import { showSecurityNotice, piSecurityGuide, piSettingsGuide, piIsolationGuide } from "./security-notice.mjs";
-import { createAppsHost, mcpAppsEnabled } from "./mcp-apps/host.mjs";
+import { createAppsHost, mcpAppsEnabled, mcpAppToolCallsEnabled } from "./mcp-apps/host.mjs";
 import { MCP_APPS_ARGUMENT } from "../shared/mcp-apps.js";
 
 const workspaceDialogOptions: OpenDialogOptions = {
@@ -36,8 +36,10 @@ export const startup = (async () => {
     try { writePreferences(userData, preferences); }
     catch (error) { console.warn("Could not save desktop preferences", error); }
   };
+  const appToolCalls = mcpAppToolCallsEnabled();
+  if (appToolCalls) console.warn("Experimental MCP app tool calls are enabled: they bypass Pi's tool_call hooks, permission extensions and approvals.");
   if (preferences.dismissSecurityNotice !== true) {
-    const decision = await showSecurityNotice(app.getName(), options => dialog.showMessageBox(options), url => shell.openExternal(url));
+    const decision = await showSecurityNotice(app.getName(), options => dialog.showMessageBox(options), url => shell.openExternal(url), appToolCalls);
     if (decision === "quit") { app.quit(); return; }
     if (decision === "dismiss") save({ dismissSecurityNotice: true });
   }
@@ -77,7 +79,7 @@ async function start(workspace: string, save: (update: Preferences) => void) {
     });
     return response === 0;
   });
-  const apps = mcpAppsEnabled() ? createAppsHost() : undefined;
+  const apps = mcpAppsEnabled() ? createAppsHost({ appToolCalls: mcpAppToolCallsEnabled() }) : undefined;
   let refreshMenu = () => {};
   let refreshActions = () => {};
   const desktopMenu = createDesktopMenu(() => { refreshMenu(); refreshActions(); }, ({ message, type }) => {
