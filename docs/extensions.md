@@ -106,7 +106,7 @@ widgets and statuses are snapshots, not automatic background monitors.
 The agent cannot register commands, shortcuts, HTML or executable UI through
 this tool. Prompt templates only insert drafts. Nothing is persisted across
 session shutdown. To opt out, add `"-builtin:live-ui"` to the native Pi
-`extensions` setting and restart pi-desktop.
+`extensions` setting and reload the selected saved thread (or restart pi-desktop).
 
 ### Scope and programmable extensions
 
@@ -121,11 +121,22 @@ shortcuts and send notifications. The agent can help author such an extension;
 review its code and load it only from a trusted source. Native extensions
 execute with the Pi process's OS permissions, not inside a renderer sandbox.
 
-Today, restart pi-desktop to load new or changed extension files. Native
-in-session resource reload is tracked in [#357](https://github.com/tbrandenburg/pi-desktop/issues/357)
-and depends on [upstream adapter support](https://github.com/assistant-ui/assistant-ui/issues/11302).
-Reload would activate normal extensions through the existing lifecycle; it
-would not expand the graphical component vocabulary. Arbitrary React/HTML is not supported by the text-widget contribution API. Native extensions may instead contribute an isolated app (below).
+Use **File → Reload Thread Resources** after editing an extension, skill or
+prompt in an idle, saved conversation. The desktop uses the published
+assistant-ui [idle eviction API](https://github.com/assistant-ui/assistant-ui/pull/11328)
+to close that session and reopen its saved history through Pi's normal resource
+loader. The thread ID, messages and saved model are preserved; other live
+threads are not evicted. Running, compacting, queued or unsaved sessions cannot
+be reloaded. Project trust remains the decision made when the workspace was
+opened; restart to reconsider trust. The native CLI `/reload` command remains
+unsupported; use the explicit menu action instead. There is no file watcher or
+model-callable reload tool.
+
+Session-scoped contributions (including native app leases, themes and Live UI)
+are cleared during eviction. Extensions can publish fresh contributions on
+`session_start`; ephemeral Live UI is not restored from the transcript.
+Reload activates normal extensions through the existing lifecycle; it does not
+expand the graphical component vocabulary. Arbitrary React/HTML is not supported by the text-widget contribution API. Native extensions may instead contribute an isolated app (below).
 Consider established rich-UI standards such as MCP Apps separately when a
 concrete requirement justifies them; do not extend Live UI into a custom UI
 language.
@@ -224,14 +235,14 @@ They are harmless in the Pi CLI. No custom HTML, JavaScript, React components
 or terminal widget factories are injected into the main renderer. Native apps
 (below) run in a separate sandbox.
 
-Install extensions through Pi as usual and restart pi-desktop to load changes.
+Install extensions through Pi as usual and use File → Reload Thread Resources on an idle, saved thread to load changes.
 Project-local extensions remain subject to Pi project trust. No desktop-specific
 loader or additional permissions are provided. The official build ships no
 user extensions.
 
 ## Native app contributions
 
-A trusted native Pi extension can provide self-contained HTML documents (including CSS and JavaScript) at any existing widget location: `sidebar`, `right-sidebar`, `header`, `composer`, or `footer`. Up to eight apps can coexist per live session, including multiple at the same location. Re-emit an existing ID to replace its content, handlers or location; remove it with `{ id, html: null }`. A ninth distinct ID is ignored until an existing app is removed. Each app has its own frame lease. Horizontal surfaces use host-owned height budgets (15% of window height at header/footer, 20% at composer) and scroll rather than replace the conversation; sidebar apps stack vertically. An empty surface renders nothing. Use Pi's normal extension discovery and restart to activate new files; no custom loader, separate MCP server or change to Live UI.
+A trusted native Pi extension can provide self-contained HTML documents (including CSS and JavaScript) at any existing widget location: `sidebar`, `right-sidebar`, `header`, `composer`, or `footer`. Up to eight apps can coexist per live session, including multiple at the same location. Re-emit an existing ID to replace its content, handlers or location; remove it with `{ id, html: null }`. A ninth distinct ID is ignored until an existing app is removed. Each app has its own frame lease. Horizontal surfaces use host-owned height budgets (15% of window height at header/footer, 20% at composer) and scroll rather than replace the conversation; sidebar apps stack vertically. An empty surface renders nothing. Use Pi's normal extension discovery and reload the selected thread to activate new files; no custom loader, separate MCP server or change to Live UI.
 
 ```ts
 pi.on("session_start", () => {

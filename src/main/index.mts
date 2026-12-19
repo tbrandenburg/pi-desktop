@@ -4,6 +4,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { z } from "zod";
 import { seedBundledProfile } from "./bundled-profile.mjs";
 import { createWorkspaceHandlers, guardUnsupportedCommands } from "./workspace-client.mjs";
+import { createThreadSubscriptions } from "./thread-subscriptions.mjs";
 import { createDesktopMenu } from "./desktop-menu.mjs";
 import { createLiveUiExtension } from "./live-ui.mjs";
 import { actionLocations } from "../shared/desktop-actions.js";
@@ -142,7 +143,7 @@ async function start(workspace: string, save: (update: Preferences) => void) {
     }
   };
   const id = z.string().min(1);
-  const { handlers, owned, cancelAll, executeMenuCommand } = createWorkspaceHandlers(pi, workspace);
+  const { handlers, guard, reload, cancelAll, executeMenuCommand } = createWorkspaceHandlers(pi, workspace);
   const deleteThread = handlers.deleteThread;
   handlers.deleteThread = async threadId => {
     await deleteThread(threadId);
@@ -176,14 +177,12 @@ async function start(workspace: string, save: (update: Preferences) => void) {
     assertSender(event);
     const request = z.object({ threadId: id.max(256), version: z.number().int().positive() }).strict().parse(raw);
     const ticket = desktopMenu.beginOpenApp(request.threadId, request.version);
-    await owned(request.threadId);
-    return desktopMenu.openApp(request.threadId, request.version, ticket);
+    return guard(request.threadId, async () => desktopMenu.openApp(request.threadId, request.version, ticket));
   });
   ipcMain.handle("pi:callNativeAppTool", async (event, raw) => {
     assertSender(event);
     const request = appFrame.extend({ name: id.max(128), args: z.string().max(16384) }).strict().parse(raw);
-    await owned(request.threadId);
-    return desktopMenu.callApp(request.threadId, request.url, request.name, request.args);
+    return guard(request.threadId, () => desktopMenu.callApp(request.threadId, request.url, request.name, request.args));
   });
   ipcMain.handle("pi:releaseNativeApp", (event, raw) => {
     assertSender(event);
@@ -215,39 +214,47 @@ async function start(workspace: string, save: (update: Preferences) => void) {
     return authOperation(() => auth.removeApiKey(authProvider.parse(provider)));
   });
 
-  const subscriptions = new Map<string, { stop?: () => void }>();
-  const unsubscribe = (key: string) => {
-    subscriptions.get(key)?.stop?.();
-    subscriptions.delete(key);
-  };
+  const subscriptions = createThreadSubscriptions(pi, (key, value) => {
+    if (!win.isDestroyed()) win.webContents.send("pi:event", key, value);
+  });
+  let reloadFlight: { threadId: string; promise: Promise<void> } | undefined;
+  let quitting = false;
   const clearSubscriptions = () => {
     desktopMenu.select(null);
-    for (const key of subscriptions.keys()) unsubscribe(key);
+    subscriptions.clear();
   };
-  ipcMain.handle("pi:subscribe", async (event, rawKey, threadId, options) => {
+  ipcMain.handle("pi:subscribe", async (event, rawKey, rawThreadId, options) => {
     assertSender(event);
     const key = id.parse(rawKey);
+    const threadId = id.parse(rawThreadId);
     const parsed = z.object({ includeSnapshot: z.boolean().optional() }).strict().optional().parse(options);
-    if (subscriptions.has(key)) throw new Error("Duplicate subscription");
-    const record: { stop?: () => void } = {};
-    subscriptions.set(key, record);
-    try {
-      await owned(threadId);
-      if (subscriptions.get(key) !== record) return; // unsubscribed during authorization
-      record.stop = pi.subscribe(threadId, (value) => {
-        if (subscriptions.get(key) === record && !win.isDestroyed()) {
-          win.webContents.send("pi:event", key, value);
-        }
-      }, parsed);
-    } catch (error) {
-      if (subscriptions.get(key) === record) unsubscribe(key);
-      throw error;
-    }
+    await subscriptions.subscribe(key, threadId, parsed, async attach => {
+      if (reloadFlight?.threadId === threadId) await reloadFlight.promise.catch(() => {});
+      await guard(threadId, async () => attach());
+    });
   });
   ipcMain.handle("pi:unsubscribe", (event, key) => {
     assertSender(event);
-    unsubscribe(id.parse(key));
+    subscriptions.unsubscribe(id.parse(key));
   });
+  const reloadSelectedThread = async () => {
+    const threadId = desktopMenu.actions().threadId;
+    if (!threadId || reloadFlight || quitting) return;
+    const promise = reload(threadId, () => subscriptions.reload(threadId,
+      () => getPiThreadSupervisor().evictThread(threadId), () => desktopMenu.remove(threadId)));
+    reloadFlight = { threadId, promise };
+    refreshMenu();
+    try { await promise; }
+    catch {
+      if (!quitting && !win.isDestroyed()) await dialog.showMessageBox(win, {
+        type: "error", message: "Could not reload thread resources.",
+        detail: "Select an idle, saved thread with no pending work and try again.",
+      });
+    } finally {
+      reloadFlight = undefined;
+      if (!quitting) refreshMenu();
+    }
+  };
   // A guest iframe load also emits did-start-loading. Only a new main
   // document invalidates renderer subscriptions and mounted app leases.
   win.webContents.on("did-start-navigation", details => {
@@ -280,6 +287,7 @@ async function start(workspace: string, save: (update: Preferences) => void) {
         app.relaunch({ args: app.isPackaged ? [next] : [app.getAppPath(), next] });
         app.quit();
       }},
+      { label: "Reload Thread Resources", enabled: !reloadFlight && desktopMenu.canReload(), click: reloadSelectedThread },
       { label: "Manage API keys…", click: () => {
         if (!win.isDestroyed()) win.webContents.send("pi:manageApiKeys");
       }},
@@ -319,13 +327,13 @@ async function start(workspace: string, save: (update: Preferences) => void) {
   ]));
   refreshMenu();
   app.on("window-all-closed", () => app.quit());
-  let quitting = false;
   app.on("before-quit", (event) => {
     if (quitting) return;
     event.preventDefault();
     quitting = true;
     clearSubscriptions();
-    void cancelAll().catch(console.error)
+    void Promise.resolve(reloadFlight?.promise).catch(() => {})
+      .then(cancelAll).catch(console.error)
       .then(() => getPiThreadSupervisor().dispose())
       .catch(console.error).finally(() => app.quit());
   });

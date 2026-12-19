@@ -223,6 +223,7 @@ try {
   await writeFile(join(dirs.agent, "settings.json"), JSON.stringify({
     defaultProvider: provider, defaultModel: model, defaultThinkingLevel: "off",
     retry: { enabled: false }, defaultTools: live ? [] : ["proof_confirm"],
+    ...(!live ? { defaultProjectTrust: "always" } : {}),
   }));
   await launch(dirs.workspace);
   if (!live) {
@@ -332,7 +333,7 @@ try {
     const beforeCommand = fixture.requests.length;
     await composer().fill("/reload");
     await page.getByRole("button", { name: "Send message", exact: true }).click();
-    const notice = page.getByRole("alert").filter({ hasText: "Restart pi-desktop to reload agent resources." })
+    const notice = page.getByRole("alert").filter({ hasText: "Use File → Reload Thread Resources to reload agent resources." })
       .filter({ has: page.getByRole("button", { name: "Dismiss", exact: true }) });
     await notice.waitFor({ timeout });
     await stop().waitFor({ state: "hidden", timeout });
@@ -552,6 +553,95 @@ try {
     assert.equal(await page.getByLabel("Extension actions", { exact: true }).locator('option[value="sidebar-fixture"]').count(), 0);
     assert.equal(await app.evaluate(({ Menu }) => Menu.getApplicationMenu().items.find(i => i.label === "Extensions")?.submenu.items.some(i => i.label === "Retry sidebar action")), false);
     assert.equal(fixture.requests.length, beforeMenu, "Header and footer commands must not invoke a model");
+
+    // Reload a persisted, trusted project session through the native menu.
+    const extensionDir = join(dirs.workspace, ".pi", "extensions");
+    const reloadFile = join(extensionDir, "reload-proof.ts");
+    await mkdir(extensionDir, { recursive: true });
+    const writeReloadFixture = version => writeFile(reloadFile,
+      'export default function(pi) {' +
+      'pi.registerCommand("reload-proof-' + version + '", { handler: async () => { pi.setSessionName("Reload proof ' + version + ' executed"); } });' +
+      'pi.on("session_start", () => {' +
+      'pi.events.emit("pi-desktop:menu", { command: "reload-proof-' + version + '", label: "Reload proof ' + version + '", location: "sidebar" });' +
+      'pi.events.emit("pi-desktop:widget", { id: "reload-proof", location: "header", lines: ["Reload ' + version + '"] });' +
+      '}); }');
+    const reloadEnabled = () => app.evaluate(({ Menu }) => Menu.getApplicationMenu().items.find(item => item.label === "File")
+      .submenu.items.find(item => item.label === "Reload Thread Resources")?.enabled === true);
+    const waitReloadEnabled = async () => {
+      const deadline = Date.now() + timeout;
+      while (!(await reloadEnabled())) {
+        assert(Date.now() < deadline, "Reload menu did not return to idle");
+        await new Promise(resolve => setTimeout(resolve, 50));
+      }
+    };
+    const reloadResources = async () => {
+      await waitReloadEnabled();
+      await app.evaluate(({ Menu, BrowserWindow }) => {
+        const item = Menu.getApplicationMenu().items.find(item => item.label === "File").submenu.items.find(item => item.label === "Reload Thread Resources");
+        if (!item?.enabled) throw new Error("Missing enabled native resource reload action");
+        return item.click(item, BrowserWindow.getFocusedWindow(), {});
+      });
+      await waitReloadEnabled();
+    };
+    const prior = await page.evaluate(id => window.pi.client.getThread(id), thread.id);
+    const callsBeforeReload = fixture.requests.length;
+    await composer().fill("Unsent draft survives resource reload");
+    await writeReloadFixture("first");
+    assert.equal(await page.getByRole("button", { name: "Reload proof first", exact: true }).count(), 0);
+    await reloadResources();
+    await page.getByRole("button", { name: "Reload proof first", exact: true }).waitFor({ timeout });
+    await page.getByText("Reload first", { exact: true }).waitFor({ timeout });
+    await waitReloadEnabled();
+    assert.equal(await composer().inputValue(), "Unsent draft survives resource reload");
+    await composer().fill("");
+    const refreshed = await page.evaluate(id => window.pi.client.getThread(id), thread.id);
+    // JSONL persistence omits optional undefined properties; compare the persisted wire representation.
+    assert.equal(JSON.stringify(refreshed.messages), JSON.stringify(prior.messages));
+    assert.deepEqual(refreshed.metadata.config, prior.metadata.config);
+    assert.equal(refreshed.metadata.id, thread.id);
+
+    // Keep an independent Pi session live with the old resources.
+    const second = await page.evaluate(async () => (await window.pi.client.createThread({ title: "Independent resource session" })).metadata.id);
+    await page.evaluate(id => window.pi.client.sendMessage(id, { content: "/reload-proof-first" }), second);
+    await writeReloadFixture("second");
+    await reloadResources();
+    const actualReloadCommands = await page.evaluate(async id =>
+      (await window.pi.setMenuThread(id)).items.filter(item => item.command.startsWith("reload-proof-")).map(item => item.command), thread.id);
+    console.log("RELOAD_EDIT_COMMANDS", JSON.stringify(actualReloadCommands));
+    assert.deepEqual(actualReloadCommands, ["reload-proof-second"], "An edited extension must replace the old command, not reuse its cached factory");
+    await page.getByRole("button", { name: "Reload proof second", exact: true }).waitFor({ timeout });
+    assert.equal(await page.getByRole("button", { name: "Reload proof first", exact: true }).count(), 0);
+    await page.getByText("Reload second", { exact: true }).waitFor({ timeout });
+    await waitReloadEnabled();
+    await page.getByRole("button", { name: "Reload proof second", exact: true }).click();
+    await page.waitForFunction(async id => (await window.pi.client.getThread(id)).metadata.title === "Reload proof second executed", thread.id);
+    await page.evaluate(async id => {
+      await window.pi.client.renameThread(id, "Independent before command");
+      await window.pi.client.sendMessage(id, { content: "/reload-proof-first" });
+    }, second);
+    assert.equal((await page.evaluate(id => window.pi.client.getThread(id), second)).metadata.title, "Reload proof first executed");
+    assert.equal(fixture.requests.length, callsBeforeReload, "Resource reloads and native commands must never invoke a model");
+    await screenshot("07h-reload-resources");
+
+    // Removed resources must disappear, and actual chat continues with the
+    // existing selected model in both sessions after eviction.
+    await rm(reloadFile);
+    await reloadResources();
+    await page.getByRole("button", { name: "Reload proof second", exact: true }).waitFor({ state: "hidden", timeout });
+    await page.getByText("Reload second", { exact: true }).waitFor({ state: "hidden", timeout });
+    await waitReloadEnabled();
+    const afterRemoval = await page.evaluate(id => window.pi.client.getThread(id), thread.id);
+    assert.equal(JSON.stringify(afterRemoval.messages), JSON.stringify(prior.messages));
+    assert.deepEqual(afterRemoval.metadata.config, prior.metadata.config);
+    assert.equal(fixture.requests.length, callsBeforeReload);
+    await page.evaluate(id => window.pi.client.sendMessage(id, { content: "E2E_RESUME" }), second);
+    assert((await page.evaluate(id => window.pi.client.getThread(id), second)).messages.some(message =>
+      message.role === "assistant" && JSON.stringify(message.content).includes("Resumed fixture verified.")));
+    await page.evaluate(id => window.pi.client.deleteThread(id), second);
+    await send("E2E_RESUME");
+    await answer("Resumed fixture verified.");
+    assert.equal(fixture.requests.at(-1).model, model);
+    console.log("RELOAD_E2E_OK trusted project resources, edit/remove, preserved thread, second live session, continued chat");
   }
   await close();
   await launch(dirs.other);

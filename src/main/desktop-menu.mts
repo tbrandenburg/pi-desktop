@@ -260,6 +260,7 @@ export function createDesktopMenu(changed: () => void, notify: (notice: DesktopN
     return removing ? "Live UI contribution removed." : "Live UI contribution updated.";
   };
   return { factory, select, remove, menu, actions, runAction, runLiveUi,
+    canReload: () => selected !== null && sessions.get(selected)?.idle() === true,
     appFrames: apps.frames,
     beginOpenApp: (threadId: string, version: number) =>
       apps.beginOpen(selected === threadId ? sessions.get(threadId)?.apps : undefined, version),
