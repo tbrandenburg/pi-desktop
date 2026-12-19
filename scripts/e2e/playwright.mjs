@@ -605,6 +605,10 @@ try {
     await page.evaluate(id => window.pi.client.sendMessage(id, { content: "/reload-proof-first" }), second);
     await writeReloadFixture("second");
     await reloadResources();
+    const actualReloadCommands = await page.evaluate(async id =>
+      (await window.pi.setMenuThread(id)).items.filter(item => item.command.startsWith("reload-proof-")).map(item => item.command), thread.id);
+    console.log("RELOAD_EDIT_COMMANDS", JSON.stringify(actualReloadCommands));
+    assert.deepEqual(actualReloadCommands, ["reload-proof-second"], "An edited extension must replace the old command, not reuse its cached factory");
     await page.getByRole("button", { name: "Reload proof second", exact: true }).waitFor({ timeout });
     assert.equal(await page.getByRole("button", { name: "Reload proof first", exact: true }).count(), 0);
     await page.getByText("Reload second", { exact: true }).waitFor({ timeout });
