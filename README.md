@@ -91,18 +91,6 @@ as Windows, Linux and macOS binaries — without forking or patching pi-desktop.
   resource loading.
 - **No dev tools required** 📦 — Prebuilt Linux, Windows and macOS downloads.
 
-### Experimental (off by default)
-
-- **Inline MCP Apps** — Set `PI_DESKTOP_EXPERIMENTAL_MCP_APPS=1` before launch
-  to render MCP Apps (`_meta.ui.resourceUri`, `ui://` resources) inline for
-  Pi's MCP tools. Live turns only, HTML apps only, no network access for the
-  app, never enabled in official builds by default and not for production use.
-  Shares the sandboxed AppBridge renderer with native sidebar apps but keeps its
-  own authorization. App-initiated tool calls are disabled by default because
-  they bypass Pi's `tool_call` hooks, permission extensions and approvals; a
-  second opt-in, `PI_DESKTOP_EXPERIMENTAL_MCP_APP_TOOL_CALLS=1` (requires the
-  first flag), enables them, states the bypass in the startup security notice and logs a warning. See [MCP Apps experiment](docs/mcp-apps-experiment.md).
-
 ## UI extendability
 
 **Live UI ✨** — Ask the agent to create, move, update or remove desktop
@@ -199,10 +187,9 @@ Optional distribution branding and validated session design tokens propagate to 
 Green denotes supported desktop extension surfaces; red denotes UI deliberately
 left under assistant-ui ownership. Yellow denotes exploratory ideas, including
 future [MCP Apps](https://modelcontextprotocol.io/extensions/apps/overview)
-for interactive content in chat. MCP Apps are available only as an opt-in experiment
-(see [MCP Apps experiment](docs/mcp-apps-experiment.md)); the goal is to
-retain the existing Pi runtime and provider configuration, subject to secure
-host integration.
+for interactive content in chat. Native graphical apps already share the isolated
+AppBridge guest. Inline MCP Apps from Pi tools are not enabled: [integration status
+and upstream prerequisites](docs/mcp-apps-integration.md).
 
 See [desktop extension contributions](docs/extensions.md) for the current API
 and examples.

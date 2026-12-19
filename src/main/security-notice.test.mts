@@ -68,11 +68,3 @@ it("still requires acknowledgment if the browser cannot be opened", async () => 
     expect(show).toHaveBeenCalledTimes(2);
   } finally { warn.mockRestore(); }
 });
-
-it("states that app-initiated MCP tool calls bypass Pi hooks only when that opt-in is on", async () => {
-  const off = prompts(0), on = prompts(0);
-  await showSecurityNotice("App", off.show, off.open);
-  await showSecurityNotice("App", on.show, on.open, true);
-  expect(off.show.mock.calls[0][0].detail).not.toMatch(/MCP app/);
-  expect(on.show.mock.calls[0][0].detail).toMatch(/MCP app tool calls are enabled.*bypass Pi's tool_call hooks, permission extensions and approvals/);
-});

@@ -255,8 +255,6 @@ For interactive views, bundle the SDK's `App` into a self-contained HTML documen
 
 The native app renderer and SDK are lazy-loaded only when an app is shown. A guest cannot navigate to a new document (including reloading itself); a document-navigation attempt revokes its lease before outstanding results can return. Collapse and reopen the right sidebar, re-emit the app, or switch away and back to obtain a fresh lease. Same-document anchor navigation does not revoke the lease. Rapid remounts use the newest eligible open request for that app version; late release of an older lease cannot revoke a newer one. Replacing, removing, moving or revoking one app does not invalidate its siblings. This does not cancel native code already executing.
 
-The sandbox, AppBridge host, frame transport and document scheme are shared with the experimental inline MCP Apps ([experiment](mcp-apps-experiment.md)), but each kind has its own lease store and authorization: a native app can never call MCP tools and an MCP app can never call native handlers. Native apps keep working when the experimental flag is off.
-
 ## Design system contributions
 
 Optional trusted native extensions can supply a palette for the selected live session. No theme extension is shipped. The user's Electron appearance setting still chooses light or dark; a contribution cannot switch it.

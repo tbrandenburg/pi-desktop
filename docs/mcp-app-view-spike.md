@@ -5,7 +5,7 @@ Throwaway code only; this note is the sole kept artifact.
 
 ## Verdict
 
-**FAIL as stock. Recommendation: 3b (hybrid at most).** Keep the native guest
+**FAIL as stock. Retained as research evidence; no shim or MCP transport workaround ships.** Keep the native guest
 (`native-app.tsx`, `app-guest.ts`, `app-bridge-config.ts`, `app-frame-transport.ts`,
 `src/main/app-frames.mts`). `McpAppView` cannot run in this app without
 (a) a forked, self-hosted copy of the Safe Content Frame shim, (b) an `https:` protocol
@@ -61,14 +61,4 @@ then discarded with the throwaway build.
 
 ## Recommendation
 
-- **3b: keep the native guest.** It already provides opaque origin, header CSP,
-  per-lease revocation and an `AppBridge` host, with none of the above forks.
-- Adopt only fitting interfaces from upstream: the `McpAppsHost` shape
-  (`loadResource/callTool/readResource/listResources`) and the `hostContext`
-  style-variable convention as the contract for #358, rendered by our own guest.
-  If upstream later adds a local/opaque-origin sandbox option (no shim, no https
-  parent requirement), re-run this spike before reconsidering 3a.
-- Files that could be deleted under 3a: none worth deleting now. Under a future 3a they
-  would be `src/renderer/native-app.tsx` (MCP part only), `app-frame-transport.ts`,
-  and part of `app-guest.ts`, but `app-frames.mts` and `FRAME_CSP` would remain
-  for Live UI/native apps, so the saving is small compared with the fork cost.
+Keep the existing isolated native AppBridge guest and reuse its frame component when a supported Pi host path exists. Do not fork the shim, intercept HTTPS, widen CSP or relax opaque-origin isolation. If assistant-ui later adds a local/opaque-origin sandbox option, repeat the packaged spike against that published release, including a real tool-fallback group. See [integration status](mcp-apps-integration.md).
