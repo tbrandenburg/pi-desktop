@@ -6,7 +6,7 @@ Enable with `PI_DESKTOP_EXPERIMENTAL_MCP_APPS=1` (exact value `1`). With the fla
 
 ## Design
 
-No Pi, assistant-ui or react-pi dependency is patched. Everything uses public API of the pinned versions (Pi 1.10.0, `@assistant-ui/react` 0.15.40, `@assistant-ui/react-pi` 0.0.36).
+No Pi, assistant-ui or react-pi dependency is patched. Everything uses public API of the pinned versions (Pi 1.10.0, `@assistant-ui/react` 0.15.43, `@assistant-ui/react-pi` 0.0.38).
 
 | Concern | Mechanism |
 | --- | --- |
@@ -35,9 +35,9 @@ Two separate `createFrames()` instances back the one scheme. A token minted by o
 
 Consolidation removed: the hand-written SEP-1865 host, the separate `pi-mcp-app` scheme and its privileged registration, a duplicate frame store and CSP, and the duplicate renderer CSP entry.
 
-## Why not `McpAppRenderer`
+## Why not upstream `McpAppView` / `McpAppRenderer`
 
-assistant-ui's `McpAppRenderer` renders through `safe-content-frame`, which loads a shim from `https://<hash>.scf.auiusercontent.com/...` and requires the embedding page origin to be `http(s)://`. pi-desktop loads the renderer from `file://` (origin `null`) and works offline, so it cannot be used without changing the trust model. Both app kinds use `AppBridge` with the desktop frame transport instead. `getMcpAppFromToolPart`/`McpAppRenderer` should be adopted once upstream supports a non-network sandbox origin and react-pi projects `mcp.app`.
+Evaluated on `@assistant-ui/react` 0.15.43 and rejected for the packaged `file://` sandbox; see [the spike](mcp-app-view-spike.md) for the method and evidence. `McpAppView` / `McpAppRenderer` render through `safe-content-frame`, which always loads a shim from `https://<hash>.<shimDomain>/...`, requires an `http(s)://` embedding origin (pi-desktop loads the renderer from `file://`, origin `null`, and works offline) and adds `allow-same-origin`. Running it would need a forked self-hosted shim, an `https:` protocol handler, a wider renderer CSP and a non-opaque guest origin, i.e. a weaker trust model. Both app kinds therefore keep the native `AppBridge` guest infrastructure with the desktop frame transport. Revisit when upstream supports a non-network, opaque-origin sandbox and react-pi projects `mcp.app`.
 
 Rejected options: patching `@earendil-works/pi-coding-agent` or react-pi with `patch-package` (new postinstall, breaks the lockstep and `npm ci` guard intent), a parallel MCP client (second credential and connection path), vendoring the remote shim and intercepting `https` in Electron (changes renderer origin and `assertSender`).
 

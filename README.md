@@ -12,7 +12,7 @@
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![Node](https://img.shields.io/badge/node-%3E%3D22.19-brightgreen)](.nvmrc)
 [![Pi](https://img.shields.io/badge/Pi-1.10.0-blue)](https://github.com/earendil-works/pi)
-[![assistant-ui](https://img.shields.io/badge/assistant--ui-0.15.40-blue)](https://github.com/assistant-ui/assistant-ui)
+[![assistant-ui](https://img.shields.io/badge/assistant--ui-0.15.43-blue)](https://github.com/assistant-ui/assistant-ui)
 [![Electron](https://img.shields.io/badge/electron-45-9feaf9?logo=electron&logoColor=black)](package.json)
 [![PRs Welcome](https://img.shields.io/badge/PRs-welcome-brightgreen.svg)](CONTRIBUTING.md)
 
@@ -183,8 +183,8 @@ The demo does not execute the Pi agent or change a real desktop.*
 
 Normal Pi extensions can contribute commands in six locations, native
 keyboard shortcuts, live status, interactive text widgets in five locations,
-prompt templates, notifications and isolated HTML apps in the right sidebar.
-Local apps may use the MCP Apps view-to-host protocol with explicit extension handlers, without an MCP server. No upstream UI patches are needed.
+prompt templates, notifications and isolated HTML apps across all five existing widget locations. Up to eight apps can coexist per live session.
+Optional distribution branding and validated session design tokens propagate to graphical apps through the official MCP Apps styling context. Local apps may use the MCP Apps view-to-host protocol with explicit extension handlers, without an MCP server. No upstream UI patches are needed.
 
 <div align="center">
 
