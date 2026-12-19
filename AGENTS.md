@@ -43,3 +43,4 @@ Run `npm run test:e2e` against the packaged Linux app (under Xvfb in CI). Keep d
 ## Lessons Learned
 
 - 2026-12-12: Pitfall: A symlinked `node_modules` in a `.worktrees/` checkout makes electron-builder omit dependencies, breaking the packaged app. Prevention: for `npm run pack`/packaged E2E in a worktree, use a hard-linked copy (`cp -al ../../node_modules .`), then restore the symlink.
+- 2026-12-19: Pitfall: A review-derived plan named renderer files and a rework that the branch had already consolidated, so a spike tested an unneeded path. Prevention: verify every plan claim against the actual branch diff before scoping steps.
