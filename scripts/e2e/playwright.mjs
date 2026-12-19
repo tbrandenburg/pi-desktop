@@ -595,7 +595,8 @@ try {
     assert.equal(await composer().inputValue(), "Unsent draft survives resource reload");
     await composer().fill("");
     const refreshed = await page.evaluate(id => window.pi.client.getThread(id), thread.id);
-    assert.deepEqual(refreshed.messages, prior.messages);
+    // JSONL persistence omits optional undefined properties; compare the persisted wire representation.
+    assert.equal(JSON.stringify(refreshed.messages), JSON.stringify(prior.messages));
     assert.deepEqual(refreshed.metadata.config, prior.metadata.config);
     assert.equal(refreshed.metadata.id, thread.id);
 
@@ -626,7 +627,7 @@ try {
     await page.getByText("Reload second", { exact: true }).waitFor({ state: "hidden", timeout });
     await waitReloadEnabled();
     const afterRemoval = await page.evaluate(id => window.pi.client.getThread(id), thread.id);
-    assert.deepEqual(afterRemoval.messages, prior.messages);
+    assert.equal(JSON.stringify(afterRemoval.messages), JSON.stringify(prior.messages));
     assert.deepEqual(afterRemoval.metadata.config, prior.metadata.config);
     assert.equal(fixture.requests.length, callsBeforeReload);
     await page.evaluate(id => window.pi.client.sendMessage(id, { content: "E2E_RESUME" }), second);
