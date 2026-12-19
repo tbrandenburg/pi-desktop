@@ -67,6 +67,30 @@ describe("Electron workspace authorization with real Pi sessions", () => {
     expect((await h.listThreads({ includeArchived: true })).map(t => t.id)).toEqual([localId]);
   });
 
+  it("rejects foreign, archived and concurrently used threads before resource eviction", async () => {
+    const operation = async () => { throw new Error("Unexpected eviction"); };
+    await expect(guarded.reload(foreignId, operation)).rejects.toThrow("Thread not in selected workspace");
+    await guarded.handlers.archiveThread(localId);
+    await expect(guarded.reload(localId, operation)).rejects.toThrow("Thread is not idle");
+    await guarded.handlers.unarchiveThread(localId);
+
+    let release!: () => void;
+    let entered!: () => void;
+    const pending = new Promise<void>(resolve => { release = resolve; });
+    const ready = new Promise<void>(resolve => { entered = resolve; });
+    const running = guarded.guard(localId, async () => { entered(); await pending; });
+    await ready;
+    await expect(guarded.reload(localId, operation)).rejects.toThrow("Thread is in use");
+    release();
+    await running;
+
+    await guarded.reload(localId, async () => {
+      await expect(guarded.handlers.sendMessage(localId, { content: "no" })).rejects.toThrow("Thread resources are reloading");
+      await expect(guarded.reload(localId, operation)).rejects.toThrow("Thread is in use");
+    });
+    expect((await guarded.handlers.getThread(localId)).metadata.id).toBe(localId);
+  });
+
   it("rejects malformed or extra renderer payloads before forwarding to Pi", async () => {
     const h = guarded.handlers;
     await expect(h.getThread("")).rejects.toThrow();

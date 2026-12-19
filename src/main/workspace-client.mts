@@ -38,7 +38,7 @@ export const guardUnsupportedCommands: ExtensionFactory = (pi) => {
     // Pi dispatches extension commands before input hooks and expands prompt
     // templates afterwards. Let the native session's commands take precedence.
     if (pi.getCommands().some(item => item.name === command)) return;
-    notice.message = command === "reload" ? "Restart pi-desktop to reload agent resources."
+    notice.message = command === "reload" ? "Use File → Reload Thread Resources to reload agent resources."
       : command === "quit" || command === "exit" ? "Close pi-desktop to exit."
       : "/" + command + " is not supported in pi-desktop.";
     return { action: "handled" };
@@ -81,9 +81,29 @@ export function createWorkspaceHandlers(pi: PiClient, workspace: string) {
     }
     return snapshot;
   };
-  const guard = async <T,>(threadId: string, operation: () => Promise<T>) => {
-    await owned(threadId);
-    return operation();
+  // A reload cannot race a host operation that has started authorization but
+  // has not yet reached the supervisor's own idle/operation guards.
+  const active = new Map<string, number>();
+  const reloading = new Set<string>();
+  const guard = async <T,>(raw: unknown, operation: (snapshot: Awaited<ReturnType<typeof owned>>) => Promise<T>) => {
+    const threadId = id.parse(raw);
+    if (reloading.has(threadId)) throw new Error("Thread resources are reloading");
+    active.set(threadId, (active.get(threadId) ?? 0) + 1);
+    try { return await operation(await owned(threadId)); }
+    finally {
+      const remaining = active.get(threadId)! - 1;
+      if (remaining) active.set(threadId, remaining); else active.delete(threadId);
+    }
+  };
+  const reload = async (raw: unknown, operation: () => Promise<void>) => {
+    const threadId = id.parse(raw);
+    if (active.has(threadId) || reloading.has(threadId)) throw new Error("Thread is in use");
+    reloading.add(threadId);
+    try {
+      const { metadata } = await owned(threadId);
+      if (metadata.archived || metadata.status === "running") throw new Error("Thread is not idle");
+      await operation();
+    } finally { reloading.delete(threadId); }
   };
 
   const handlers: Omit<PiClient, "subscribe"> = {
@@ -107,8 +127,9 @@ export function createWorkspaceHandlers(pi: PiClient, workspace: string) {
     getAvailableModels: async (input) => {
       const parsed = scope.extend({ threadId: id.optional() }).strict().optional().parse(input);
       checkWorkspace(parsed?.workspacePath);
-      if (parsed?.threadId) await owned(parsed.threadId);
-      return pi.getAvailableModels(parsed?.threadId ? { threadId: parsed.threadId } : undefined);
+      return parsed?.threadId
+        ? guard(parsed.threadId, () => pi.getAvailableModels({ threadId: parsed.threadId }))
+        : pi.getAvailableModels();
     },
     setModel: (threadId, input) => guard(threadId, () =>
       pi.setModel(threadId, z.object({ provider: id, modelId: id }).strict().parse(input))),
@@ -124,12 +145,12 @@ export function createWorkspaceHandlers(pi: PiClient, workspace: string) {
     respondToHostUiRequest: (threadId, answer) => guard(threadId, () =>
       pi.respondToHostUiRequest(threadId, response.parse(answer))),
   };
-  const executeMenuCommand = async (threadId: string, command: string, available: () => boolean) => {
-    const { metadata } = await owned(threadId);
-    if (metadata.archived || metadata.status === "running" || !available()) return;
-    await withCommandNotice(() => pi.sendMessage(threadId, { content: "/" + command }), command);
-  };
-  return { handlers, owned, executeMenuCommand, cancelAll: async () => {
+  const executeMenuCommand = (threadId: string, command: string, available: () => boolean) =>
+    guard(threadId, async ({ metadata }) => {
+      if (metadata.archived || metadata.status === "running" || !available()) return;
+      await withCommandNotice(() => pi.sendMessage(threadId, { content: "/" + command }), command);
+    });
+  return { handlers, guard, reload, executeMenuCommand, cancelAll: async () => {
     const ids = new Set([...created, ...(await list(true)).map(t => t.id)]);
     await Promise.allSettled([...ids].map(threadId => pi.cancelRun(threadId)));
   } };

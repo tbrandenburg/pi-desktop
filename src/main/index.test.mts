@@ -279,7 +279,7 @@ it("rejects unsupported TUI commands locally through the real SDK, even without 
   const id = thread.metadata.id;
   const before = await call("getThread", id);
   for (const [command, notice] of [
-    ["/reload", "Restart pi-desktop to reload agent resources."],
+    ["/reload", "Use File → Reload Thread Resources to reload agent resources."],
     ["/quit", "Close pi-desktop to exit."],
     ["/exit", "Close pi-desktop to exit."],
     ["/model provider/model", "/model is not supported in pi-desktop."],
@@ -289,7 +289,7 @@ it("rejects unsupported TUI commands locally through the real SDK, even without 
   }
   expect(await call("getThread", id)).toEqual(before);
   await expect(call("createThread", { initialMessage: { content: "/reload" } }))
-    .rejects.toThrow("Restart pi-desktop to reload agent resources.");
+    .rejects.toThrow("Use File → Reload Thread Resources to reload agent resources.");
   await call("deleteThread", id);
 });
 
@@ -620,4 +620,60 @@ it("isolates contributed themes to the selected live Pi session and clears them 
   expect(select(a).theme).toBeUndefined();
   select(null);
   await call("deleteThread", b);
+});
+
+
+it("reloads a saved selected thread without loading newly added untrusted project resources", async () => {
+  const { SessionManager } = await import("@earendil-works/pi-coding-agent");
+  const agentDir = join(root, "agent");
+  const sessionDir = join(agentDir, "sessions", "--" + workspace.replace(/^[/\\]/, "").replace(/[/\\:]/g, "-") + "--");
+  const saved = SessionManager.create(workspace, sessionDir);
+  saved.appendMessage({ role: "user", content: "Reload history", timestamp: Date.now() });
+  saved.appendSessionInfo("Reload history");
+  const threadId = saved.getSessionId();
+  // Creating a normal thread invalidates the supervisor's saved-session catalog.
+  const second = (await call("createThread") as { metadata: { id: string } }).metadata.id;
+  const globalFile = join(agentDir, "extensions", "reload-test.ts");
+  const projectDir = join(workspace, ".pi", "extensions");
+  const projectFile = join(projectDir, "untrusted-reload.ts");
+  const type = (id: string, label: string) => `export default function(pi) {
+    pi.registerCommand("${id}", { handler: async () => pi.setSessionName("${label}") });
+    pi.on("session_start", () => pi.events.emit("pi-desktop:menu", {
+      command: "${id}", label: "${label}", location: "sidebar",
+    }));
+  }`;
+  type Item = { label?: string; enabled?: boolean; click?: () => Promise<void>; submenu?: Item[] };
+  type Actions = import("../shared/desktop-actions.js").DesktopActions;
+  const actions = () => call("setMenuThread", threadId) as Actions;
+  const findReload = () => (shell.menu.buildFromTemplate.mock.calls.at(-1)?.[0] as Item[]).find(i => i.label === "File")!.submenu!.find(i => i.label === "Reload Thread Resources")!;
+  try {
+    await call("subscribe", "reload-test", threadId, { includeSnapshot: true });
+    actions();
+    await vi.waitFor(() => expect(actions().items.length).toBeGreaterThan(0));
+    const prior = await call("getThread", threadId) as { messages: unknown[] };
+    await call("sendMessage", threadId, { content: "/app-fixture" });
+    const app = actions().apps[0]!;
+    const lease = await call("openNativeApp", { threadId, version: app.version }) as { url: string };
+    await mkdir(projectDir, { recursive: true });
+    await writeFile(projectFile, type("untrusted-reload", "Untrusted reload resource"));
+    await writeFile(globalFile, type("trusted-reload", "Trusted reload resource"));
+    expect(actions().items.some(i => i.command === "trusted-reload")).toBe(false);
+    expect(findReload().enabled).toBe(true);
+    await findReload().click!();
+    await vi.waitFor(() => expect(actions().items.some(i => i.command === "trusted-reload")).toBe(true));
+    expect(actions().items.some(i => i.command === "untrusted-reload")).toBe(false);
+    expect(actions().apps).toEqual([]);
+    await expect(call("callNativeAppTool", { threadId, url: lease.url, name: "refresh", args: "{}" })).rejects.toThrow("Tool not available");
+    expect((await call("getThread", threadId) as { messages: unknown[] }).messages).toEqual(prior.messages);
+    expect(shell.dialog.showMessageBox).not.toHaveBeenCalled();
+    const previous = call("setMenuThread", second) as Actions;
+    expect(previous.items.some(i => i.command === "trusted-reload")).toBe(false);
+  } finally {
+    await rm(globalFile, { force: true });
+    await rm(projectDir, { recursive: true, force: true });
+    call("unsubscribe", "reload-test");
+    call("setMenuThread", null);
+    await call("deleteThread", threadId);
+    await call("deleteThread", second);
+  }
 });
