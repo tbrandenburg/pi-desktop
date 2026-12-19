@@ -19,7 +19,11 @@ See [pi-desktop-distribution-template](https://github.com/tbrandenburg/pi-deskto
 
 Use electron-builder's `productName` and `extraMetadata.productName` consistently.
 The window title and visible header use Electron's application name; no additional
-name setting is necessary. Platform application icons remain packaging assets.
+name setting is necessary. For application icon branding, replace
+`assets/icon.png` in the disposable upstream checkout with a square PNG
+(1024×1024 recommended, at least 512×512). Electron-builder generates the
+platform icons for Windows, Linux and macOS from that single image. If omitted,
+the upstream PNG remains the default. No separate ICO or ICNS is needed.
 
 Before `npm run build` in the disposable upstream checkout, optionally stage:
 
@@ -51,7 +55,13 @@ assistant-ui selectors are not a desktop compatibility contract.
 Keep branding assets local and build-time only. Review CSS and assets as trusted
 distribution source, preserve visible controls, and check light and dark modes.
 There is no runtime stylesheet loader, custom React plugin API, new resource
-schema, or change to the renderer's CSP. The official build retains its existing
+schema, or change to the renderer's CSP. Effective supported CSS variables are
+also projected into native graphical apps using the official MCP Apps host
+style vocabulary. A distribution can optionally ship a trusted native Pi
+extension contributing validated session-specific design tokens (see
+[Design system contributions](extensions.md#design-system-contributions)).
+Runtime overrides are limited to that selected session; removal restores the
+build-time cascade. Light/dark remains controlled by the user. The official build retains its existing
 appearance.
 
 ## Desktop data directory and upgrades
@@ -59,3 +69,7 @@ appearance.
 Official packaged builds (`app.getName() === 'pi-desktop'`) use `.pi-desktop` under Electron's `appData` directory. Custom application names, development launches and explicit `--user-data-dir` overrides retain their existing Electron path resolution. Do not reuse the official application name for a customized distribution.
 
 Before first launch after upgrading, close any running older version. If `.pi-desktop` does not yet exist, the host renames the old `Pi Desktop` directory in the same parent directory, preserving its contents (including any bundled Pi profile). If both directories already exist, neither is merged or deleted: the new location is used. Back up both and reconcile them manually with the application closed. An error moving the old directory fails startup rather than silently opening a fresh profile. If an older installation used a different custom or explicit data path, continue to use that path or migrate it explicitly after backing up. Native Pi's default profile and an explicit `PI_CODING_AGENT_DIR` are not moved.
+
+### Optional control styling
+
+`src/shared/control-baseline.css` is shared by the desktop's own dropdowns/scrollbars and opt-in HTML apps. A downstream distribution can stage a reviewed replacement before build and packaging if its design system requires different control geometry. The same file is packaged as `resources/design/controls.css` for native extensions to bundle inline; keep the token names and opt-in selector stable. No runtime host CSS loader or new privileges are introduced. Standard distribution CSS and validated runtime tokens continue to govern colors and radii.

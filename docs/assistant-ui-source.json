@@ -1,10 +1,10 @@
 {
   "upstream": {
     "repository": "assistant-ui/assistant-ui",
-    "commit": "49576871e4c83e55296ea9513da8532d8b50f76b",
-    "packageCommit": "db677e5ef2186fea84d9a91ee79b257e3d32ddb4",
-    "packageTag": "@assistant-ui/react-pi@0.0.36",
-    "reactTag": "@assistant-ui/react@0.15.40"
+    "commit": "bd2aab52f6fb94052dc5b13fe475c3d710fceee3",
+    "packageCommit": "f9d86c5ea393be3aeb6c2a816c4b79795e519b4c",
+    "packageTag": "@assistant-ui/react-pi@0.0.38",
+    "reactTag": "@assistant-ui/react@0.15.43"
   },
   "files": [
     {
@@ -130,7 +130,7 @@
     {
       "path": "src/renderer/upstream/components/assistant-ui/utils/href.ts",
       "upstreamPath": "packages/ui/src/components/react/assistant-ui/utils/href.ts",
-      "upstreamBlob": "6d794c54da0ff8102f8e600a6073732792d78c3b",
+      "upstreamBlob": "da0010d39265b95c0066c1a64b2cf220f97cf3e0",
       "approvedPatches": []
     },
     {

@@ -2,6 +2,7 @@ import { expect, it, vi } from "vitest";
 import "./app-bridge-config";
 import { JSONRPCMessageSchema } from "@modelcontextprotocol/core";
 import { createGuestHost } from "./app-guest";
+import type { GuestAppearance } from "./desktop-theme";
 import { createFrameTransport, transportLimit, type FrameTransport } from "./app-frame-transport";
 
 const drain = () => new Promise<void>(resolve => {
@@ -182,4 +183,31 @@ it("an argument payload at the MCP limit passes the guest host; just over gets a
     expect(await f.reply(3)).toMatchObject({ error: { code: -32602, message: "Invalid arguments" } });
     expect(callTool).toHaveBeenCalledTimes(1);
   } finally { await f.host.close(); }
+});
+
+it("publishes standard styles at handshake, catches up pre-initialization changes, updates without reconnecting and stops after close", async () => {
+  const appearance = (theme: "light" | "dark", color: string): GuestAppearance => ({
+    theme, styles: { variables: { "--color-background-primary": color } as NonNullable<NonNullable<GuestAppearance["styles"]>["variables"]> },
+  });
+  const initial = appearance("dark", "#112233"), next = appearance("light", "#faf6ee"), changed = appearance("dark", "#202830");
+  const f = fixture(true, undefined, { styles: initial.styles });
+  const notifications = () => f.post.mock.calls.map(([m]) => m).filter(m => "method" in m && m.method === "ui/notifications/host-context-changed");
+  try {
+    await f.host.ready;
+    f.host.setAppearance(next);
+    expect(notifications()).toEqual([]);
+    const response = await f.initialize();
+    expect(response).toMatchObject({ result: { hostContext: initial } });
+    await vi.waitFor(() => expect(notifications()).toHaveLength(1));
+    expect(notifications()[0]).toMatchObject({ params: next });
+    f.host.setAppearance(changed);
+    await vi.waitFor(() => expect(notifications()).toHaveLength(2));
+    expect(notifications()[1]).toMatchObject({ params: changed });
+    f.host.setAppearance(changed);
+    f.call(10);
+    expect(await f.reply(10)).toMatchObject({ result: { content: [] } });
+    expect(notifications()).toHaveLength(2);
+  } finally { await f.host.close(); }
+  f.host.setAppearance(next);
+  expect(notifications()).toHaveLength(2);
 });

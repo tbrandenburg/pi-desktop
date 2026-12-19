@@ -231,7 +231,7 @@ user extensions.
 
 ## Native app contributions
 
-A trusted native Pi extension can provide a self-contained HTML document (including CSS and JavaScript) in the right sidebar. The first increment supports one app per live session, replacing the same ID or removing it with `{ id, html: null }`. A different ID is ignored until the existing app is removed. Use Pi's normal extension discovery and restart to activate new files; no custom loader, separate MCP server or change to Live UI.
+A trusted native Pi extension can provide self-contained HTML documents (including CSS and JavaScript) at any existing widget location: `sidebar`, `right-sidebar`, `header`, `composer`, or `footer`. Up to eight apps can coexist per live session, including multiple at the same location. Re-emit an existing ID to replace its content, handlers or location; remove it with `{ id, html: null }`. A ninth distinct ID is ignored until an existing app is removed. Each app has its own frame lease. Horizontal surfaces use host-owned height budgets (15% of window height at header/footer, 20% at composer) and scroll rather than replace the conversation; sidebar apps stack vertically. An empty surface renders nothing. Use Pi's normal extension discovery and restart to activate new files; no custom loader, separate MCP server or change to Live UI.
 
 ```ts
 pi.on("session_start", () => {
@@ -249,10 +249,73 @@ pi.on("session_start", () => {
 
 The view may work entirely locally or use the official [MCP Apps (SEP-1865) SDK](https://github.com/modelcontextprotocol/ext-apps) (`@modelcontextprotocol/ext-apps`, `AppBridge` without an MCP client). The desktop exposes only this view-to-host subset: `ui/initialize`, `ui/notifications/initialized`, `ping`, `ui/notifications/size-changed`, and `tools/call` after initialization when local handlers are present. This is not a complete MCP deployment; the local contribution and handler dispatch are desktop-specific. No arbitrary Pi tools, model-context updates, links or resource reads. Results are limited to MCP text content, optional JSON structuredContent and optional isError. Extensions validate their own handler arguments and decide whether an operation needs confirmation. Handlers execute with native extension OS permissions; they are not routed through Pi's tool pipeline. Only explicitly contributed functions are callable while their session is selected and idle. An idle check is not a lock against later agent activity.
 
-Limits: one app, 256 Ki characters HTML, up to four named handlers, 16 Ki characters JSON arguments, 64 Ki characters result, one outstanding handler per contribution. The guest runs in an opaque sandbox with inline JS/CSS only, no network/Node/preload access, no nested frames, forms or popups. The app frame is released on collapse, replacement/removal, thread switch/delete, shutdown and renderer reload/crash. A handler already executing cannot be forcibly cancelled; its late reply is discarded after release. The app descriptor contains no HTML or handlers. Contributions are ephemeral and are not replayed from transcripts. No app is bundled in the official distribution. The existing text-widget APIs and Live UI remain unchanged.
+Limits: eight apps per session, 256 Ki characters HTML per app, up to four named handlers per app, 16 Ki characters JSON arguments, 64 Ki characters result, one outstanding handler per app ID and eight per live session, including across replacement/removal of an ID. The guest runs in an opaque sandbox with inline JS/CSS only, no network/Node/preload access, no nested frames, forms or popups. The app frame is released on collapse, replacement/removal, thread switch/delete, shutdown and renderer reload/crash. A handler already executing cannot be forcibly cancelled; its late reply is discarded after release. The app descriptor contains no HTML or handlers. Contributions are ephemeral and are not replayed from transcripts. No app is bundled in the official distribution. The existing text-widget APIs and Live UI remain unchanged.
 
 For interactive views, bundle the SDK's `App` into a self-contained HTML document at build time (no runtime CDN). The host uses the SDK's protocol implementation, a small opaque-origin frame transport that validates messages without logging payloads, and Zod's jitless mode to preserve the strict renderer CSP. See [comparison PR #361](https://github.com/tbrandenburg/pi-desktop/pull/361) for the actual packaged experiment; generative-frame was blocked by the inherited `srcdoc` CSP.
 
-The native app renderer and SDK are lazy-loaded only when an app is shown. A guest cannot navigate to a new document (including reloading itself); a document-navigation attempt revokes its lease before outstanding results can return. Collapse and reopen the sidebar to obtain a fresh lease. Same-document anchor navigation does not revoke the lease. Rapid remounts use the newest eligible open request; late release of an older lease cannot revoke a newer one. This does not cancel native code already executing.
+The native app renderer and SDK are lazy-loaded only when an app is shown. A guest cannot navigate to a new document (including reloading itself); a document-navigation attempt revokes its lease before outstanding results can return. Collapse and reopen the right sidebar, re-emit the app, or switch away and back to obtain a fresh lease. Same-document anchor navigation does not revoke the lease. Rapid remounts use the newest eligible open request for that app version; late release of an older lease cannot revoke a newer one. Replacing, removing, moving or revoking one app does not invalidate its siblings. This does not cancel native code already executing.
 
 The sandbox, AppBridge host, frame transport and document scheme are shared with the experimental inline MCP Apps ([experiment](mcp-apps-experiment.md)), but each kind has its own lease store and authorization: a native app can never call MCP tools and an MCP app can never call native handlers. Native apps keep working when the experimental flag is off.
+
+## Design system contributions
+
+Optional trusted native extensions can supply a palette for the selected live session. No theme extension is shipped. The user's Electron appearance setting still chooses light or dark; a contribution cannot switch it.
+
+```ts
+pi.events.emit("pi-desktop:theme", {
+  id: "brand",
+  light: {
+    "--color-background-primary": "#faf6ee",
+    "--color-background-secondary": "#eee5d7",
+    "--color-text-primary": "#45372b",
+    "--color-background-inverse": "#8a6040",
+    "--color-text-inverse": "#ffffff",
+    "--border-radius-lg": "16px",
+  },
+  dark: {
+    "--color-background-primary": "#202830",
+    "--color-text-primary": "#edf4f7",
+  },
+});
+// Restore the effective distribution/default stylesheet:
+pi.events.emit("pi-desktop:theme", { id: "brand", remove: true });
+```
+
+One theme per live session; publish the same ID to replace it, or remove that ID before contributing another. Both maps are required and may be partial/empty. Omitted values revert to the effective stylesheet, including after a same-ID update. The theme is neither persisted nor available on a clean, uninitialized thread. Switching threads or deleting/shutting down the session restores the relevant cascade. A live session's theme survives a renderer reload. There is no model-callable theme tool.
+
+Supported keys are a deliberate subset of the standard MCP Apps style vocabulary, mapped to existing native CSS variables (see `src/shared/desktop-theme.ts`): primary/secondary/tertiary/inverse background; primary/secondary/inverse/danger text; primary border and ring; sans/mono font families; large radius. Inverse background/text map to the native primary action pair. Primary text also sets native card/popover/secondary/accent foregrounds; secondary/tertiary background sets the corresponding related surfaces. The medium radius exported to guests is derived from the native large radius. Colors accept only 3- or 6-digit hex; font stacks are bounded plain family names, no URLs or font loading; radius is an integer 0–32px. Unknown keys, CSS rules, layout changes, appearance overrides and invalid values are rejected as a whole. Extensions should choose accessible contrast; validation is not a contrast certification. Full distribution CSS remains a trusted build-time feature.
+
+All graphical surfaces receive the effective computed values through official MCP Apps `hostContext.styles.variables`, with `theme` and standard `ui/notifications/host-context-changed` updates via AppBridge. No frame reload or new IPC method is required. Apps can opt into them with the SDK's own helpers:
+
+```ts
+import { App, applyDocumentTheme, applyHostStyleVariables } from "@modelcontextprotocol/ext-apps";
+const app = new App({ name: "Overview", version: "1" }, {});
+const apply = (ctx: ReturnType<typeof app.getHostContext>) => {
+  if (ctx?.theme) applyDocumentTheme(ctx.theme);
+  if (ctx?.styles?.variables) applyHostStyleVariables(ctx.styles.variables);
+};
+app.addEventListener("hostcontextchanged", apply);
+await app.connect();
+apply(app.getHostContext());
+```
+
+Use the variables in guest CSS (with local fallbacks), e.g. `background: var(--color-background-primary, white)`. The host supplies tokens, not arbitrary guest CSS or a component framework. A guest may ignore them. No network fonts, new CSP privileges, forced styling, extra placement API, custom spacing vocabulary or application-specific palette is introduced.
+
+## Optional HTML control baseline
+
+The host uses a small, shared, token-driven stylesheet for desktop-owned native dropdowns and scrollbars. Stock assistant-ui controls remain unchanged. Graphical apps can opt in to the same stylesheet for standard HTML buttons, text inputs, textareas, selects, checkboxes and radio buttons, including focus, hover, invalid and disabled states. It preserves native HTML interaction and accessibility semantics; it does not replace browser popups or add a component framework.
+
+The stylesheet is `src/shared/control-baseline.css` in the source checkout, and `design/controls.css` under `process.resourcesPath` in a packaged installation. An extension can bundle it at build time or read that local file with its existing native Node permissions, then include it inline in the app document. For example:
+
+```ts
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+const controls = readFileSync(join(process.resourcesPath, "design", "controls.css"), "utf8");
+const html = `<!doctype html><html><head><style>${controls}</style></head>
+<body data-pi-controls><label>Project <input type="text"></label>
+<button data-variant="primary">Apply</button></body></html>`;
+```
+
+In development, read the source file instead. Include the SDK theme helper from the previous section in interactive apps to consume the host's effective tokens. The `data-pi-controls` attribute scopes common control styles to that element and descendants; the included stylesheet also gives the guest document subtle theme-aware scrollbars. Guest CSS can override the low-specificity baseline. No stylesheet is injected into existing apps, and no new guest network, file or preload access is granted. Do not fetch it from the iframe. A regular extension that does not include the baseline is unaffected.
+
+The baseline uses existing standard MCP Apps tokens, native browser controls and modest geometry defaults. Native dropdowns remain compact. Forced-colors mode retains OS scrollbar and focus behavior. It is not a guarantee of accessibility compliance or pixel-identical controls across operating systems. Distribution authors can customize the trusted shared CSS at build time; runtime design contributions remain validated tokens only.

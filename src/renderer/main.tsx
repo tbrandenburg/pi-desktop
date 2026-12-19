@@ -1,4 +1,4 @@
-import { createContext, lazy, Suspense, useCallback, useContext, useEffect, useState, type ReactNode } from "react";
+import { createContext, lazy, Suspense, useCallback, useContext, useEffect, useLayoutEffect, useState, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { AssistantRuntimeProvider, useAui, useAuiState } from "@assistant-ui/react";
 import {
@@ -16,6 +16,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { ApiKeyDialog } from "./api-key-dialog";
 import type { NativeAppBridge } from "../shared/native-apps.js";
 import { missingApiKey } from "./auth-error";
+import { applyDesktopTheme } from "./desktop-theme";
 import type { ActionLocation, WidgetLocation, DesktopActions, DesktopActionBridge } from "../shared/desktop-actions.js";
 import type { ApiKeyMenuBridge } from "../shared/api-keys.js";
 import type { McpAppsBridge } from "../shared/mcp-apps.js";
@@ -65,6 +66,7 @@ function App() {
             <ExtensionActions location="header" />
           </header>
           <ExtensionWidgets location="header" />
+          <ExtensionApps location="header" />
           {error && <div role="alert" className="flex items-center justify-between gap-2 border-b p-2 text-destructive">
             <span>{authError ? "Configure an API key to use this model." : error}</span>
             <div className="flex shrink-0 gap-1">
@@ -73,15 +75,17 @@ function App() {
             </div>
           </div>}
           <div className="flex min-h-0 flex-1">
-            <aside className="pi-desktop-sidebar shrink-0 overflow-auto border-r p-2"><ThreadList /><ExtensionActions location="sidebar" /><ExtensionWidgets location="sidebar" /></aside>
+            <aside className="pi-desktop-sidebar shrink-0 overflow-auto border-r p-2"><ThreadList /><ExtensionActions location="sidebar" /><ExtensionWidgets location="sidebar" /><ExtensionApps location="sidebar" /></aside>
             <main className="pi-desktop-main flex min-w-0 flex-1 flex-col">
               <div className="min-h-0 flex-1"><AuthUi.Provider value={{ revision: authRevision, report: reportAuthError }}><Thread components={threadComponents} /></AuthUi.Provider></div>
               <ExtensionWidgets location="composer" />
+              <ExtensionApps location="composer" />
               <HostUi />
             </main>
             <RightSidebar />
           </div>
           <ExtensionWidgets location="footer" />
+          <ExtensionApps location="footer" />
           <DesktopFooter />
         </div>
         <ApiKeyDialog target={authTarget} onClose={() => setAuthTarget(undefined)} onChanged={() => {
@@ -112,7 +116,16 @@ function DesktopActionsProvider({ children }: { children: ReactNode }) {
       void window.pi.setMenuThread(null).catch(console.error);
     };
   }, [threadId]);
-  return <ActionsUi.Provider value={snapshot?.threadId === threadId ? snapshot : null}>{children}</ActionsUi.Provider>;
+  const current = snapshot?.threadId === threadId ? snapshot : null;
+  const theme = current?.theme;
+  useLayoutEffect(() => {
+    const appearance = window.matchMedia("(prefers-color-scheme: dark)");
+    const apply = () => applyDesktopTheme(theme, appearance.matches);
+    apply();
+    appearance.addEventListener("change", apply);
+    return () => appearance.removeEventListener("change", apply);
+  }, [theme]);
+  return <ActionsUi.Provider value={current}>{children}</ActionsUi.Provider>;
 }
 
 function useExtensionAction(location: ActionLocation) {
@@ -143,7 +156,7 @@ function ExtensionActions({ location }: { location: ActionLocation }) {
         disabled={!item.enabled} title={item.label} onClick={() => run(item.command)}>
         <span className="truncate">{item.label}</span>
       </Button>)}
-    </> : <select aria-label={location === "composer" ? "Extension actions" : name + " extension actions"} className="max-w-32 rounded-md border bg-background px-1 py-1 text-xs"
+    </> : <select aria-label={location === "composer" ? "Extension actions" : name + " extension actions"} className="pi-desktop-select"
       value="" disabled={items.every(item => !item.enabled)} onChange={event => run(event.target.value)}>
       <option value="" disabled>Extensions</option>
       {items.map(item => <option key={item.command} value={item.command} disabled={!item.enabled}>{item.label}</option>)}
@@ -158,7 +171,7 @@ function PromptTemplates() {
   const canInsert = useAuiState(s => s.composer.type === "thread" && s.composer.isEditing
     && s.composer.submission === undefined && !s.thread.isRunning);
   if (!snapshot?.prompts.length) return null;
-  return <select aria-label="Prompt templates" className="max-w-32 rounded-md border bg-background px-1 py-1 text-xs"
+  return <select aria-label="Prompt templates" className="pi-desktop-select"
     value="" disabled={!canInsert} onChange={event => {
       const prompt = snapshot.prompts.find(item => item.id === event.target.value);
       const composer = aui.composer.getState();
@@ -196,19 +209,33 @@ function ExtensionWidgets({ location }: { location: WidgetLocation }) {
   </section>;
 }
 
+// Every existing widget surface mounts the same app component, with a host-owned
+// height budget for horizontal strips. No container or SDK load when empty.
+function ExtensionApps({ location }: { location: WidgetLocation }) {
+  const snapshot = useContext(ActionsUi);
+  const apps = snapshot?.apps.filter(app => app.location === location);
+  if (!snapshot?.threadId || !apps?.length) return null;
+  const threadId = snapshot.threadId;
+  return <section aria-label={locationNames[location] + " applications"} data-app-location={location}
+    className={isSidebar(location) ? "flex min-w-0 flex-col gap-2" : `flex min-w-0 shrink-0 gap-2 overflow-auto border-y px-3 py-1 ${location === "composer" ? "max-h-[20vh]" : "max-h-[15vh]"}`}>
+    <Suspense fallback={<p role="status" className="text-xs">Loading application…</p>}>
+      {apps.map(app => <NativeAppView key={threadId + ":" + app.version} threadId={threadId} app={app} />)}
+    </Suspense>
+  </section>;
+}
+
 function RightSidebar() {
   const snapshot = useContext(ActionsUi);
   const [collapsed, setCollapsed] = useState(false);
   if (!snapshot?.items.some(item => item.location === "right-sidebar")
-    && !snapshot?.widgets.some(widget => widget.location === "right-sidebar") && !snapshot?.app) return null;
+    && !snapshot?.widgets.some(widget => widget.location === "right-sidebar")
+    && !snapshot?.apps.some(app => app.location === "right-sidebar")) return null;
   return <aside aria-label="Right sidebar" className={`pi-desktop-right-sidebar min-w-0 shrink-0 overflow-auto border-l p-2 ${collapsed ? "w-auto" : "w-64 max-w-[25%]"}`}>
     <Button variant="ghost" size="sm" aria-expanded={!collapsed}
       aria-label={collapsed ? "Show right sidebar" : "Hide right sidebar"}
       onClick={() => setCollapsed(value => !value)}>{collapsed ? "‹" : "Hide panel ›"}</Button>
     {!collapsed && <><ExtensionActions location="right-sidebar" /><ExtensionWidgets location="right-sidebar" />
-      {snapshot?.threadId && snapshot.app && <Suspense fallback={<p role="status" className="text-xs">Loading application…</p>}>
-        <NativeAppView key={snapshot.threadId + ":" + snapshot.app.version} threadId={snapshot.threadId} app={snapshot.app} />
-      </Suspense>}</>}
+      <ExtensionApps location="right-sidebar" /></>}
   </aside>;
 }
 
@@ -306,8 +333,6 @@ function Request({ request, respond }: { request: PiHostUiRequest; respond: (res
 
 // Electron's nativeTheme propagates the effective appearance through Chromium.
 const appearance = window.matchMedia("(prefers-color-scheme: dark)");
-const applyAppearance = () => document.documentElement.classList.toggle("dark", appearance.matches);
-applyAppearance();
-appearance.addEventListener("change", applyAppearance);
+applyDesktopTheme(undefined, appearance.matches);
 
 createRoot(document.getElementById("root")!).render(<App />);

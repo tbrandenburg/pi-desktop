@@ -1,3 +1,13 @@
 @import "./upstream/globals.css";
+@import "../shared/control-baseline.css";
 :root { --font-inter: system-ui, sans-serif; --font-ibm-plex-mono: ui-monospace, monospace; }
+:root {
+  --color-background-tertiary: var(--muted);
+  --color-text-primary: var(--foreground);
+  --color-text-secondary: var(--muted-foreground);
+  --color-border-primary: var(--border);
+  --color-ring-primary: var(--ring);
+  --border-radius-lg: var(--radius);
+}
+.pi-desktop-select { font-size: 0.75rem; max-inline-size: min(8rem, 100%); }
 .pi-desktop-sidebar { width: var(--desktop-sidebar-width, 16rem); }
