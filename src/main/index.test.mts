@@ -676,7 +676,26 @@ it("reloads a saved selected thread without loading newly added untrusted projec
     await call("setModel", threadId, { provider: "reload-provider", modelId: "reload-model" });
     await call("setThinkingLevel", threadId, "low");
     const expectedConfig = { provider: "reload-provider", modelId: "reload-model", thinkingLevel: "low" };
-    expect((await call("getThread", threadId) as { metadata: { config: unknown } }).metadata.config).toEqual(expectedConfig);
+    const config = async () => (await call("getThread", threadId) as import("@assistant-ui/react-pi").PiThreadSnapshot).metadata.config;
+    const selectFixture = async () => {
+      await call("setModel", threadId, { provider: "reload-provider", modelId: "reload-model" });
+      await call("setThinkingLevel", threadId, "low");
+      expect(await config()).toEqual(expectedConfig);
+    };
+    const expectSelectionResult = async (before: number) => {
+      const current = await config();
+      if (current?.provider === expectedConfig.provider && current.modelId === expectedConfig.modelId && current.thinkingLevel === expectedConfig.thinkingLevel) {
+        expect(current).toEqual(expectedConfig);
+        expect(shell.dialog.showMessageBox).toHaveBeenCalledTimes(before);
+      } else {
+        expect(shell.dialog.showMessageBox).toHaveBeenCalledTimes(before + 1);
+        expect(shell.dialog.showMessageBox.mock.calls.at(-1)?.[1]).toMatchObject({
+          type: "warning", message: "Thread resources reloaded, but the model selection changed.",
+          detail: `Previous: reload-provider/reload-model (thinking: low)\nCurrent: ${current?.provider && current.modelId ? `${current.provider}/${current.modelId}` : "Unavailable"} (thinking: ${current?.thinkingLevel ?? "unknown"})\n\nCheck the model picker before continuing.`,
+        });
+      }
+    };
+    expect(await config()).toEqual(expectedConfig);
     await writeFile(globalFile, type("edited-reload", "Edited resource", true));
     // Start another cold open during the gap between menu cleanup and reopen.
     let begin!: () => void;
@@ -703,29 +722,50 @@ it("reloads a saved selected thread without loading newly added untrusted projec
       const otherActions = call("setMenuThread", otherId) as Actions;
       expect(otherActions.items.filter(i => i.command.endsWith("-reload")).map(i => i.command)).toEqual(["edited-reload"]);
       await call("deleteThread", otherId);
-      expect((await call("getThread", threadId) as { metadata: { config: unknown } }).metadata.config).toEqual(expectedConfig);
+      await expectSelectionResult(0);
     } finally {
       shell.contents.send.mockReset();
     }
     expect(actions().items.filter(i => i.command.endsWith("-reload")).map(i => i.command)).toEqual(["edited-reload"]);
     await call("sendMessage", threadId, { content: "/edited-reload" });
     expect((await call("getThread", threadId) as { metadata: { title: string } }).metadata.title).toBe("Edited resource");
+    await selectFixture();
+    const beforeError = shell.dialog.showMessageBox.mock.calls.length;
     await writeFile(globalFile, "export default function broken(");
     await findReload().click!();
-    expect(shell.dialog.showMessageBox).toHaveBeenCalledOnce();
+    expect(shell.dialog.showMessageBox).toHaveBeenCalledTimes(beforeError + 1);
+    expect(shell.dialog.showMessageBox.mock.calls.at(-1)?.[1]).toMatchObject({ type: "error", message: "Could not reload thread resources." });
     expect(actions().items.some(i => i.command === "edited-reload")).toBe(false);
     await writeFile(globalFile, type("recovered-reload", "Recovered resource"));
+    await selectFixture();
+    const beforeRecovery = shell.dialog.showMessageBox.mock.calls.length;
     await findReload().click!();
+    await expectSelectionResult(beforeRecovery);
     expect(actions().items.filter(i => i.command.endsWith("-reload")).map(i => i.command)).toEqual(["recovered-reload"]);
+    await selectFixture();
+    const beforeRemoval = shell.dialog.showMessageBox.mock.calls.length;
     await rm(globalFile);
     await findReload().click!();
     expect(actions().items.some(i => i.command.endsWith("-reload"))).toBe(false);
-    expect(shell.dialog.showMessageBox).toHaveBeenCalledOnce();
-    expect((await call("getThread", threadId) as { metadata: { config: unknown } }).metadata.config).toEqual(expectedConfig);
+    await expectSelectionResult(beforeRemoval);
+    // Removing the actual selected provider deterministically exercises the
+    // warning even after Pi fixes #8810. Keep the existing guard until dismissal.
+    await selectFixture();
+    const beforeWarning = shell.dialog.showMessageBox.mock.calls.length;
     await rm(providerFile);
-    await findReload().click!();
-    expect(shell.dialog.showMessageBox).toHaveBeenCalledTimes(2);
-    expect(shell.dialog.showMessageBox.mock.calls.at(-1)?.[1]).toMatchObject({ detail: expect.stringContaining("model or thinking level") });
+    let acknowledge!: () => void;
+    const dismissed = new Promise<void>(resolve => { acknowledge = resolve; });
+    shell.dialog.showMessageBox.mockImplementationOnce(async () => { await dismissed; return { response: 0 }; });
+    const reload = findReload().click!();
+    try {
+      await vi.waitFor(() => expect(shell.dialog.showMessageBox).toHaveBeenCalledTimes(beforeWarning + 1));
+      expect(await config()).not.toEqual(expectedConfig);
+      await expectSelectionResult(beforeWarning);
+      expect(findReload().enabled).toBe(false);
+      await expect(call("sendMessage", threadId, { content: "Do not send before warning dismissal" })).rejects.toThrow("Thread resources are reloading");
+      await expect(call("setModel", threadId, { provider: "reload-provider", modelId: "reload-model" })).rejects.toThrow("Thread resources are reloading");
+    } finally { acknowledge(); await reload; }
+    expect(findReload().enabled).toBe(true);
     expect((await call("getThread", threadId) as { messages: unknown[] }).messages).toEqual(prior.messages);
     await call("sendMessage", threadId, { content: "/menu-fixture" });
     expect((await call("getThread", threadId) as { metadata: { title: string } }).metadata.title).toBe("Menu fixture executed");

@@ -269,7 +269,6 @@ async function start(workspace: string, save: (update: Preferences) => void) {
   const reloadSelectedThread = async () => {
     const threadId = desktopMenu.actions().threadId;
     if (!threadId || reloadFlight || quitting) return;
-    let selectionFailed = false;
     const promise = reload(threadId, async ({ metadata: { config: previous } }) => {
       const resources = desktopMenu.resources(threadId);
       if (!resources) throw new Error("No live thread resources");
@@ -281,18 +280,23 @@ async function start(workspace: string, save: (update: Preferences) => void) {
         await subscriptions.reload(threadId,
           () => reopening.run("shutdown", () => getPiThreadSupervisor().evictThread(threadId)),
           () => desktopMenu.remove(threadId), open => reopening.run(scope, open));
-        // Pi #8810: native startup must resolve extension providers before the
-        // persisted selection. Never correct it by firing user model_select hooks.
-        if (previous?.provider && previous.modelId && !(previous.provider === "unknown" && previous.modelId === "unknown")) {
-          const current = (await pi.getThread(threadId)).metadata.config;
-          selectionFailed = current?.provider !== previous.provider || current?.modelId !== previous.modelId
-            || (previous.thinkingLevel !== undefined && current?.thinkingLevel !== previous.thinkingLevel);
-        }
-        if (selectionFailed) throw new Error("Model selection could not be restored");
         // Pi reports extension failures as diagnostics. Keep the recovered
         // session attached so the user can fix the file and retry.
         if (desktopMenu.resources(threadId) !== resources || resources.resourceLoader.getExtensions().errors.length) {
           throw new Error("Extension load failed");
+        }
+        // Pi #8810: best-effort native restore. Keep the reopened resources and
+        // report any changed selection, never fire corrective model_select hooks.
+        if (previous?.provider && previous.modelId && !(previous.provider === "unknown" && previous.modelId === "unknown")) {
+          const current = (await pi.getThread(threadId)).metadata.config;
+          if (current?.provider !== previous.provider || current?.modelId !== previous.modelId
+            || (previous.thinkingLevel !== undefined && current?.thinkingLevel !== previous.thinkingLevel)) {
+            if (!quitting && !win.isDestroyed()) await dialog.showMessageBox(win, {
+              type: "warning", message: "Thread resources reloaded, but the model selection changed.",
+              detail: `Previous: ${previous.provider}/${previous.modelId} (thinking: ${previous.thinkingLevel ?? "unknown"})\n`
+                + `Current: ${current?.provider && current.modelId ? `${current.provider}/${current.modelId}` : "Unavailable"} (thinking: ${current?.thinkingLevel ?? "unknown"})\n\nCheck the model picker before continuing.`,
+            });
+          }
         }
       } finally {
         delete scope.resources;
@@ -306,8 +310,7 @@ async function start(workspace: string, save: (update: Preferences) => void) {
     catch {
       if (!quitting && !win.isDestroyed()) await dialog.showMessageBox(win, {
         type: "error", message: "Could not reload thread resources.",
-        detail: selectionFailed ? "The previous model or thinking level could not be restored. Check the model selection before continuing."
-          : "Check for extension errors and try again on an idle, saved thread with no pending work.",
+        detail: "Check for extension errors and try again on an idle, saved thread with no pending work.",
       });
     } finally {
       reloadFlight = undefined;

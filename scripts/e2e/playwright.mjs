@@ -559,6 +559,8 @@ try {
     // Reload a persisted, trusted project session through the native menu.
     const extensionDir = join(dirs.workspace, ".pi", "extensions");
     const reloadFile = join(extensionDir, "reload-proof.ts");
+    const providerFile = join(dirs.agent, "extensions", "proof-provider.ts");
+    const providerSource = await readFile(providerFile, "utf8");
     await mkdir(extensionDir, { recursive: true });
     const writeReloadFixture = version => writeFile(reloadFile,
       'export default function(pi) {' +
@@ -579,16 +581,21 @@ try {
     };
     const reloadResources = async () => {
       await waitReloadEnabled();
-      await app.evaluate(async ({ Menu, BrowserWindow, dialog }, deadlineMs) => {
+      return app.evaluate(async ({ Menu, BrowserWindow, dialog }, deadlineMs) => {
         const getItem = () => Menu.getApplicationMenu().items.find(item => item.label === "File").submenu.items.find(item => item.label === "Reload Thread Resources");
         const item = getItem();
         if (!item?.enabled) throw new Error("Missing enabled native resource reload action");
-        // A successful explicit reload opens no native dialog. Fail immediately
-        // on a reload error rather than hanging on an unattended OS modal in CI.
+        // Capture the real warning for a changed model without blocking CI on
+        // its modal. Reload errors must still fail; don't dismiss other dialogs.
         const showMessageBox = dialog.showMessageBox;
         let failure;
+        const warnings = [];
         dialog.showMessageBox = async (...args) => {
           const options = args.at(-1);
+          if (options.type === "warning" && options.message === "Thread resources reloaded, but the model selection changed.") {
+            warnings.push({ type: options.type, message: options.message, detail: options.detail });
+            return { response: 0, checkboxChecked: false };
+          }
           if (options.type !== "error" || options.message !== "Could not reload thread resources.") return showMessageBox.apply(dialog, args);
           failure = new Error(`${options.message}: ${options.detail ?? ""}`);
           return { response: 0, checkboxChecked: false };
@@ -602,16 +609,28 @@ try {
             await new Promise(resolve => setTimeout(resolve, 50));
           }
           if (failure) throw failure;
+          return warnings;
         }
         finally { dialog.showMessageBox = showMessageBox; }
       }, timeout);
     };
+    const expectSelectionWarning = (warnings, previous, current) => {
+      assert.deepEqual(warnings, [{
+        type: "warning",
+        message: "Thread resources reloaded, but the model selection changed.",
+        detail: `Previous: ${previous.provider}/${previous.modelId} (thinking: ${previous.thinkingLevel})
+Current: ${current.provider}/${current.modelId} (thinking: ${current.thinkingLevel})
+
+Check the model picker before continuing.`,
+      }]);
+    };
     const prior = await page.evaluate(id => window.pi.client.getThread(id), thread.id);
+    assert.deepEqual(prior.metadata.config, { provider, modelId: model, thinkingLevel: "off" });
     const callsBeforeAddition = fixture.requests.length;
     await composer().fill("Unsent draft survives resource reload");
     await writeReloadFixture("first");
     assert.equal(await page.getByRole("button", { name: "Reload proof first", exact: true }).count(), 0);
-    await reloadResources();
+    assert.deepEqual(await reloadResources(), [], "Preserved selection must not produce a warning");
     await page.getByRole("button", { name: "Reload proof first", exact: true }).waitFor({ timeout });
     await page.getByText("Reload first", { exact: true }).waitFor({ timeout });
     const reloadApp = page.locator('[data-native-app-id="reload-app"]');
@@ -644,15 +663,35 @@ try {
     assert(availableAfterReload.some(m => m.provider === extensionProvider && m.modelId === extensionModel), "Reloaded session registry retains extension providers");
     await selectModel(extensionProvider, extensionModel, extensionName);
     const extensionConfig = (await page.evaluate(id => window.pi.client.getThread(id), thread.id)).metadata.config;
-    assert.equal(extensionConfig.provider, extensionProvider);
-    assert.equal(extensionConfig.modelId, extensionModel);
+    assert.deepEqual(extensionConfig, { provider: extensionProvider, modelId: extensionModel, thinkingLevel: "off" });
+    const recoveryDraft = "Unsent draft survives model selection change";
+    await composer().fill(recoveryDraft);
     await writeReloadFixture("second");
-    await reloadResources();
+    const editWarnings = await reloadResources();
     const actualReloadCommands = await page.evaluate(async id =>
       (await window.pi.setMenuThread(id)).items.filter(item => item.command.startsWith("reload-proof-")).map(item => item.command), thread.id);
     console.log("RELOAD_EDIT_COMMANDS", JSON.stringify(actualReloadCommands));
     assert.deepEqual(actualReloadCommands, ["reload-proof-second"], "An edited extension must replace the old command, not reuse its cached factory");
-    assert.deepEqual((await page.evaluate(id => window.pi.client.getThread(id), thread.id)).metadata.config, extensionConfig);
+    const afterEdit = await page.evaluate(id => window.pi.client.getThread(id), thread.id);
+    console.log("RELOAD_EDIT_SELECTION", JSON.stringify({ previous: extensionConfig, current: afterEdit.metadata.config, warnings: editWarnings }));
+    assert.equal(afterEdit.metadata.id, thread.id);
+    assert.equal(JSON.stringify(afterEdit.messages), JSON.stringify(prior.messages));
+    // Pi #8810 affects extension-registered providers on cold start. A future
+    // SDK may restore this selection natively; until then the only expected
+    // fallback is the configured fixture model, with the exact native warning.
+    if (afterEdit.metadata.config.provider === extensionProvider) {
+      assert.deepEqual(afterEdit.metadata.config, extensionConfig);
+      assert.deepEqual(editWarnings, []);
+      await page.locator('[data-slot="model-selector-trigger"]').filter({ hasText: extensionName }).waitFor({ timeout });
+    } else {
+      assert.deepEqual(afterEdit.metadata.config, prior.metadata.config);
+      expectSelectionWarning(editWarnings, extensionConfig, afterEdit.metadata.config);
+      await page.locator('[data-slot="model-selector-trigger"]').filter({ hasText: name }).waitFor({ timeout });
+    }
+    assert.equal(await composer().inputValue(), recoveryDraft);
+    const editedModels = await page.evaluate(id => window.pi.client.getAvailableModels({ threadId: id }), thread.id);
+    assert(editedModels.some(m => m.provider === extensionProvider && m.modelId === extensionModel),
+      "The extension model must be selectable again after native startup");
     await page.getByRole("button", { name: "Reload proof second", exact: true }).waitFor({ timeout });
     assert.equal(await page.getByRole("button", { name: "Reload proof first", exact: true }).count(), 0);
     await page.getByText("Reload second", { exact: true }).waitFor({ timeout });
@@ -668,17 +707,56 @@ try {
     assert.equal(fixture.requests.length, callsBeforeReload, "Resource reloads and native commands must never invoke a model");
     await screenshot("07h-reload-resources");
 
-    // Removed resources must disappear, and actual chat continues with the
-    // existing selected model in both sessions after eviction.
+    // Force a changed selection regardless of whether Pi #8810 has been fixed:
+    // explicitly select the extension provider, then remove its implementation
+    // and the edited project resource. Neither reload nor selection runs a model.
+    await selectModel(extensionProvider, extensionModel, extensionName);
+    assert.equal(await composer().inputValue(), recoveryDraft);
+    assert.deepEqual((await page.evaluate(id => window.pi.client.getThread(id), thread.id)).metadata.config, extensionConfig);
+    assert.equal(fixture.requests.length, callsBeforeReload);
     await rm(reloadFile);
-    await reloadResources();
+    await rm(providerFile);
+    const removalWarnings = await reloadResources();
     await page.getByRole("button", { name: "Reload proof second", exact: true }).waitFor({ state: "hidden", timeout });
     await page.getByText("Reload second", { exact: true }).waitFor({ state: "hidden", timeout });
     await reloadApp.waitFor({ state: "detached", timeout });
     await waitReloadEnabled();
     const afterRemoval = await page.evaluate(id => window.pi.client.getThread(id), thread.id);
+    assert.equal(afterRemoval.metadata.id, thread.id);
     assert.equal(JSON.stringify(afterRemoval.messages), JSON.stringify(prior.messages));
-    assert.deepEqual(afterRemoval.metadata.config, extensionConfig);
+    assert.deepEqual(afterRemoval.metadata.config, prior.metadata.config);
+    expectSelectionWarning(removalWarnings, extensionConfig, afterRemoval.metadata.config);
+    console.log("RELOAD_REMOVE_SELECTION", JSON.stringify({ previous: extensionConfig, current: afterRemoval.metadata.config, warnings: removalWarnings }));
+    await page.locator('[data-slot="model-selector-trigger"]').filter({ hasText: name }).waitFor({ timeout });
+    assert.equal(await composer().inputValue(), recoveryDraft);
+    const remainingModels = await page.evaluate(id => window.pi.client.getAvailableModels({ threadId: id }), thread.id);
+    assert(!remainingModels.some(m => m.provider === extensionProvider && m.modelId === extensionModel),
+      "Removing a provider extension must remove its model from the reloaded session");
+    const independentModels = await page.evaluate(id => window.pi.client.getAvailableModels({ threadId: id }), second);
+    assert(independentModels.some(m => m.provider === extensionProvider && m.modelId === extensionModel),
+      "Removing a provider must not alter another live session");
+    assert.equal(fixture.requests.length, callsBeforeReload);
+
+    // Restore the provider extension. The persisted selection may become
+    // available again on a future Pi; require the corresponding warning if
+    // native restore changes away from the current fallback. No inference is
+    // permitted until the user explicitly selects a model again.
+    await writeFile(providerFile, providerSource);
+    const restoredWarnings = await reloadResources();
+    const afterRestore = await page.evaluate(id => window.pi.client.getThread(id), thread.id);
+    assert.equal(JSON.stringify(afterRestore.messages), JSON.stringify(prior.messages));
+    if (afterRestore.metadata.config.provider === extensionProvider) {
+      assert.deepEqual(afterRestore.metadata.config, extensionConfig);
+      expectSelectionWarning(restoredWarnings, afterRemoval.metadata.config, afterRestore.metadata.config);
+    } else {
+      assert.deepEqual(afterRestore.metadata.config, prior.metadata.config);
+      assert.deepEqual(restoredWarnings, []);
+    }
+    assert.equal(await composer().inputValue(), recoveryDraft);
+    assert.equal(fixture.requests.length, callsBeforeReload);
+    await selectModel(extensionProvider, extensionModel, extensionName);
+    assert.deepEqual((await page.evaluate(id => window.pi.client.getThread(id), thread.id)).metadata.config, extensionConfig);
+    assert.equal(await composer().inputValue(), recoveryDraft);
     assert.equal(fixture.requests.length, callsBeforeReload);
     await page.evaluate(id => window.pi.client.sendMessage(id, { content: "E2E_RESUME" }), second);
     await page.waitForFunction(async id => {
@@ -692,7 +770,7 @@ try {
     await assistant().filter({ hasText: "Resumed fixture verified." }).nth(1).waitFor({ timeout });
     await answer("Resumed fixture verified.");
     assert.equal(fixture.requests.at(-1).model, extensionModel);
-    console.log("RELOAD_E2E_OK trusted project resources, edit/remove, preserved thread, second live session, continued chat");
+    console.log("RELOAD_E2E_OK trusted project resources, edit/remove, model preservation and fallback warning, explicit model recovery, preserved thread, second live session, continued chat");
   }
   await close();
   await launch(dirs.other);

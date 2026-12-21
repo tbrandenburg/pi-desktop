@@ -125,8 +125,9 @@ Use **File → Reload Thread Resources** after editing an extension, skill or
 prompt in an idle, saved conversation. The desktop uses the published
 assistant-ui [idle eviction API](https://github.com/assistant-ui/assistant-ui/pull/11328)
 to close that session and reopen its saved history through Pi's normal resource
-loader. The thread ID, messages and saved model are intended to be preserved; other live
-threads are not evicted. Running, compacting, queued or unsaved sessions cannot
+loader. The thread ID, messages and drafts are preserved; Pi restores the saved
+model and thinking level on a best-effort basis. Other live threads are not
+evicted. Running, compacting, queued or unsaved sessions cannot
 be reloaded. Project trust remains the decision made when the workspace was
 opened; restart to reconsider trust. The native CLI `/reload` command remains
 unsupported; use the explicit menu action instead. There is no file watcher or
@@ -135,16 +136,18 @@ model-callable reload tool.
 Pi reloads the same thread’s resource loader and settings, so edits to an
 existing extension file take effect. If Pi reports an extension loading error,
 other extensions may still be available. Fix the file and reload again. If
-an extension-provided selected model cannot be restored, the desktop
-reports that the previous selection could not be restored; check the model
-picker before continuing.
-
-Development blockers: the native shutdown fix in [assistant-ui #11513](https://github.com/assistant-ui/assistant-ui/pull/11513)
-is not yet included in the pinned adapter. [Pi #8810](https://github.com/earendil-works/pi/issues/8810)
-also affects persisted extension-defined model selections during native SDK startup.
-Reload does not invoke another model-selection operation to repair this; doing so
+Pi cannot restore the previous model or thinking level (including when a
+provider has been removed), the desktop keeps the refreshed session and shows
+the previous and current selections in a warning. Check the model picker before
+continuing. Reload does not invoke another model-selection operation; doing so
 would run native `model_select` hooks and could require interactive approval.
-Both lifecycle and model-preservation acceptance checks must pass before release.
+[Pi #8810](https://github.com/earendil-works/pi/issues/8810) is a known
+limitation affecting extension-defined models during native SDK startup.
+
+Release still requires the native shutdown fix in [assistant-ui #11513](https://github.com/assistant-ui/assistant-ui/pull/11513),
+not yet included in the pinned adapter, and packaged acceptance of both normal
+and best-effort reload. The strict Pi model-restoration regression remains tracked
+until the upstream fix is published.
 
 Session-scoped contributions (including native app leases, themes and Live UI)
 are cleared during eviction. Extensions can publish fresh contributions on
