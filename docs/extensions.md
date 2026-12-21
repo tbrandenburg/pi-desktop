@@ -132,6 +132,10 @@ opened; restart to reconsider trust. The native CLI `/reload` command remains
 unsupported; use the explicit menu action instead. There is no file watcher or
 model-callable reload tool.
 
+Pi reloads the same thread’s resource loader and settings, so edits to an
+existing extension file take effect. If Pi reports an extension loading error,
+other extensions may still be available. Fix the file and reload again.
+
 Session-scoped contributions (including native app leases, themes and Live UI)
 are cleared during eviction. Extensions can publish fresh contributions on
 `session_start`; ephemeral Live UI is not restored from the transcript.

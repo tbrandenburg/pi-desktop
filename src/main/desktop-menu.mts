@@ -1,5 +1,5 @@
 import type { MenuItemConstructorOptions } from "electron";
-import type { ExtensionFactory, ExtensionContext } from "@earendil-works/pi-coding-agent";
+import type { ExtensionAPI, ExtensionContext, DefaultResourceLoader, SettingsManager } from "@earendil-works/pi-coding-agent";
 import { z } from "zod";
 import { createNativeApps, type NativeAppState } from "./native-apps.mjs";
 import { changeTheme } from "./desktop-theme.mjs";
@@ -52,10 +52,13 @@ function update<T>(items: Map<string, T>, key: string, value: T | null) {
 }
 type RunCommand = (id: string, command: string, available: () => boolean) => Promise<void>;
 
+export type ThreadResources = { resourceLoader: DefaultResourceLoader; settingsManager: SettingsManager };
+
 // A factory instance belongs to one Pi resource loader/session, never to the renderer.
 export function createDesktopMenu(changed: () => void, notify: (notice: DesktopNotice) => void) {
   const apps = createNativeApps();
   type Session = {
+    resources?: ThreadResources;
     apps: NativeAppState;
     theme?: DesktopTheme;
     items: Map<string, Contribution>;
@@ -70,12 +73,12 @@ export function createDesktopMenu(changed: () => void, notify: (notice: DesktopN
   let revision = 0;
   const publish = () => { revision++; changed(); };
   const refresh = (id: string) => { if (selected === id) publish(); };
-  const factory: ExtensionFactory = pi => {
+  const factory = (pi: ExtensionAPI, resources?: ThreadResources) => {
     const items = new Map<string, Contribution>();
     let context: ExtensionContext | undefined;
     let id: string | undefined;
     const session: Session = {
-      items, statuses: new Map(), widgets: new Map(), prompts: new Map(), apps: new Map(),
+      resources, items, statuses: new Map(), widgets: new Map(), prompts: new Map(), apps: new Map(),
       exists: command => pi.getCommands().some(c => c.source === "extension" && c.name === command),
       idle: () => context?.isIdle() === true,
     };
@@ -260,6 +263,7 @@ export function createDesktopMenu(changed: () => void, notify: (notice: DesktopN
     return removing ? "Live UI contribution removed." : "Live UI contribution updated.";
   };
   return { factory, select, remove, menu, actions, runAction, runLiveUi,
+    resources: (id: string) => sessions.get(id)?.resources,
     canReload: () => selected !== null && sessions.get(selected)?.idle() === true,
     appFrames: apps.frames,
     beginOpenApp: (threadId: string, version: number) =>

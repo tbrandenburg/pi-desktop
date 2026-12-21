@@ -62,7 +62,8 @@ export function createThreadSubscriptions(pi: Pick<PiClient, "subscribe">, deliv
       cancelOpen?.();
       for (const key of records.keys()) unsubscribe(key);
     },
-    reload: async (threadId: string, evict: () => Promise<void>, evicted: () => void) => {
+    reload: async (threadId: string, evict: () => Promise<void>, evicted: () => void,
+      withReopen = (open: () => Promise<void>) => open()) => {
       const started = generation;
       const suspended = [...records].filter(([, record]) => record.threadId === threadId && record.stop);
       const resume = () => {
@@ -76,7 +77,7 @@ export function createThreadSubscriptions(pi: Pick<PiClient, "subscribe">, deliv
       evicted();
       try {
         if (generation !== started) throw new Error("Renderer disconnected during resource reload");
-        await reopen(threadId);
+        await withReopen(() => reopen(threadId));
       }
       catch (error) {
         // A failed cold open has no live listener. Signal disconnection so

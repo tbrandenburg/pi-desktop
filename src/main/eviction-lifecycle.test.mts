@@ -27,7 +27,10 @@ it("emits native extension shutdown before reopening an evicted persisted thread
         extensionFactories: [pi => {
           pi.registerCommand("lifecycle-check", { handler: async () => {} });
           pi.on("session_start", () => { events.push("start"); });
-          pi.on("session_shutdown", () => { events.push("shutdown"); });
+          pi.on("session_shutdown", async () => {
+            await new Promise<void>(resolve => setImmediate(resolve));
+            events.push("shutdown");
+          });
         }],
       });
       await resourceLoader.reload();
@@ -38,11 +41,13 @@ it("emits native extension shutdown before reopening an evicted persisted thread
     await client.setThinkingLevel(id, "off");
     expect(events).toEqual(["start"]);
     await getPiThreadSupervisor().evictThread(id);
+    const afterEviction = [...events];
     await client.setThinkingLevel(id, "off");
     console.log("EVICTION_NATIVE_LIFECYCLE", JSON.stringify(events));
     expect((await client.getThread(id)).messages.some(message =>
       message.role === "user" && JSON.stringify(message.content).includes("Lifecycle fixture"))).toBe(true);
     expect(events).toEqual(["start", "shutdown", "start"]);
+    expect(afterEviction).toEqual(["start", "shutdown"]);
   } finally {
     await getPiThreadSupervisor().dispose();
     await rm(root, { recursive: true, force: true });

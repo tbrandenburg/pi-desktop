@@ -645,7 +645,7 @@ it("reloads a saved selected thread without loading newly added untrusted projec
   type Item = { label?: string; enabled?: boolean; click?: () => Promise<void>; submenu?: Item[] };
   type Actions = import("../shared/desktop-actions.js").DesktopActions;
   const actions = () => call("setMenuThread", threadId) as Actions;
-  const findReload = () => (shell.menu.buildFromTemplate.mock.calls.at(-1)?.[0] as Item[]).find(i => i.label === "File")!.submenu!.find(i => i.label === "Reload Thread Resources")!;
+  const findReload = () => (shell.menu.buildFromTemplate.mock.calls.at(-1)![0] as Item[]).find(i => i.label === "File")!.submenu!.find(i => i.label === "Reload Thread Resources")!;
   try {
     await call("subscribe", "reload-test", threadId, { includeSnapshot: true });
     actions();
@@ -666,6 +666,37 @@ it("reloads a saved selected thread without loading newly added untrusted projec
     await expect(call("callNativeAppTool", { threadId, url: lease.url, name: "refresh", args: "{}" })).rejects.toThrow("Tool not available");
     expect((await call("getThread", threadId) as { messages: unknown[] }).messages).toEqual(prior.messages);
     expect(shell.dialog.showMessageBox).not.toHaveBeenCalled();
+    await writeFile(globalFile, type("edited-reload", "Edited resource"));
+    // Start another cold open during the gap between menu cleanup and reopen.
+    let begin!: () => void;
+    const removed = new Promise<void>(resolve => { begin = resolve; });
+    const concurrent = removed.then(() => call("createThread")) as Promise<{ metadata: { id: string } }>;
+    shell.contents.send.mockImplementation((channel, state) => {
+      if (channel === "pi:desktopActions" && state.threadId === threadId && !state.items.length) begin();
+    });
+    try {
+      await findReload().click!();
+      const otherId = (await concurrent).metadata.id;
+      const otherActions = call("setMenuThread", otherId) as Actions;
+      expect(otherActions.items.filter(i => i.command.endsWith("-reload")).map(i => i.command)).toEqual(["edited-reload"]);
+      await call("deleteThread", otherId);
+    } finally {
+      shell.contents.send.mockReset();
+    }
+    expect(actions().items.filter(i => i.command.endsWith("-reload")).map(i => i.command)).toEqual(["edited-reload"]);
+    await call("sendMessage", threadId, { content: "/edited-reload" });
+    expect((await call("getThread", threadId) as { metadata: { title: string } }).metadata.title).toBe("Edited resource");
+    await writeFile(globalFile, "export default function broken(");
+    await findReload().click!();
+    expect(shell.dialog.showMessageBox).toHaveBeenCalledOnce();
+    expect(actions().items.some(i => i.command === "edited-reload")).toBe(false);
+    await writeFile(globalFile, type("recovered-reload", "Recovered resource"));
+    await findReload().click!();
+    expect(actions().items.filter(i => i.command.endsWith("-reload")).map(i => i.command)).toEqual(["recovered-reload"]);
+    await rm(globalFile);
+    await findReload().click!();
+    expect(actions().items.some(i => i.command.endsWith("-reload"))).toBe(false);
+    expect(shell.dialog.showMessageBox).toHaveBeenCalledOnce();
     const previous = call("setMenuThread", second) as Actions;
     expect(previous.items.some(i => i.command === "trusted-reload")).toBe(false);
   } finally {

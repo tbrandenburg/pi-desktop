@@ -1,3 +1,5 @@
+import { AsyncLocalStorage } from "node:async_hooks";
+import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { app, BrowserWindow, dialog, ipcMain, Menu, nativeTheme, Notification, protocol, shell, type IpcMainInvokeEvent, type OpenDialogOptions } from "electron";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -5,7 +7,7 @@ import { z } from "zod";
 import { seedBundledProfile } from "./bundled-profile.mjs";
 import { createWorkspaceHandlers, guardUnsupportedCommands } from "./workspace-client.mjs";
 import { createThreadSubscriptions } from "./thread-subscriptions.mjs";
-import { createDesktopMenu } from "./desktop-menu.mjs";
+import { createDesktopMenu, type ThreadResources } from "./desktop-menu.mjs";
 import { createLiveUiExtension } from "./live-ui.mjs";
 import { actionLocations } from "../shared/desktop-actions.js";
 import { APP_SCHEME } from "../shared/native-apps.js";
@@ -86,9 +88,30 @@ async function start(workspace: string, save: (update: Preferences) => void) {
     } catch { console.warn("Could not display extension notification"); }
   });
   protocol.handle(APP_SCHEME, request => desktopMenu.appFrames.serve(request.url));
+  // configureSession has no thread ID. Only the explicit subscription reopen
+  // can claim its previous loader, once, before any extension code runs.
+  const reopening = new AsyncLocalStorage<{ resources?: ThreadResources } | "shutdown">();
+  let invalidating: { ready: Promise<void>; release: () => void } | undefined;
   const pi = createPiNodeClient({
     workspacePath: workspace, agentDir,
     configureSession: async ({ cwd }) => {
+      const scope = reopening.getStore();
+      if (scope !== "shutdown" && scope?.resources) {
+        const resources = scope.resources;
+        delete scope.resources;
+        if (cwd !== workspace) throw new Error("Unexpected reload workspace");
+        // Pi invalidates cached factories synchronously on a subsequent reload.
+        // Release cold opens before awaiting any extension initialization.
+        const loaded = resources.resourceLoader.reload();
+        invalidating?.release();
+        invalidating = undefined;
+        await loaded;
+        return resources;
+      }
+      if (invalidating) {
+        if (scope === "shutdown") throw new Error("Cannot open a session during extension shutdown");
+        await invalidating.ready;
+      }
       const settingsManager = SettingsManager.create(cwd, agentDir, {
         projectTrusted: cwd === workspace && projectTrusted,
       });
@@ -101,13 +124,14 @@ async function start(workspace: string, save: (update: Preferences) => void) {
           { name: "tool-search", factory: createToolSearchExtension(), builtin: true, replaceable: true },
           { name: "mcp", factory: createMcpExtension(), builtin: true, replaceable: true },
           guardUnsupportedCommands,
-          ...(cwd === workspace ? [desktopMenu.factory,
+          ...(cwd === workspace ? [(api: ExtensionAPI) => desktopMenu.factory(api, resources),
             { name: "live-ui", factory: createLiveUiExtension(desktopMenu.runLiveUi), builtin: true, replaceable: true },
           ] : []),
         ],
       });
+      const resources = { settingsManager, resourceLoader };
       await resourceLoader.reload();
-      return { settingsManager, resourceLoader };
+      return resources;
     },
   });
   const here = dirname(fileURLToPath(import.meta.url));
@@ -240,15 +264,35 @@ async function start(workspace: string, save: (update: Preferences) => void) {
   const reloadSelectedThread = async () => {
     const threadId = desktopMenu.actions().threadId;
     if (!threadId || reloadFlight || quitting) return;
-    const promise = reload(threadId, () => subscriptions.reload(threadId,
-      () => getPiThreadSupervisor().evictThread(threadId), () => desktopMenu.remove(threadId)));
+    const promise = reload(threadId, async () => {
+      const resources = desktopMenu.resources(threadId);
+      if (!resources) throw new Error("No live thread resources");
+      const scope: { resources?: ThreadResources } = { resources };
+      let release!: () => void;
+      const ready = new Promise<void>(resolve => { release = resolve; });
+      invalidating = { ready, release };
+      try {
+        await subscriptions.reload(threadId,
+          () => reopening.run("shutdown", () => getPiThreadSupervisor().evictThread(threadId)),
+          () => desktopMenu.remove(threadId), open => reopening.run(scope, open));
+        // Pi reports extension failures as diagnostics. Keep the recovered
+        // session attached so the user can fix the file and retry.
+        if (desktopMenu.resources(threadId) !== resources || resources.resourceLoader.getExtensions().errors.length) {
+          throw new Error("Extension load failed");
+        }
+      } finally {
+        delete scope.resources;
+        invalidating?.release();
+        invalidating = undefined;
+      }
+    });
     reloadFlight = { threadId, promise };
     refreshMenu();
     try { await promise; }
     catch {
       if (!quitting && !win.isDestroyed()) await dialog.showMessageBox(win, {
         type: "error", message: "Could not reload thread resources.",
-        detail: "Select an idle, saved thread with no pending work and try again.",
+        detail: "Check for extension errors and try again on an idle, saved thread with no pending work.",
       });
     } finally {
       reloadFlight = undefined;
