@@ -579,20 +579,32 @@ try {
     };
     const reloadResources = async () => {
       await waitReloadEnabled();
-      await app.evaluate(async ({ Menu, BrowserWindow, dialog }) => {
-        const item = Menu.getApplicationMenu().items.find(item => item.label === "File").submenu.items.find(item => item.label === "Reload Thread Resources");
+      await app.evaluate(async ({ Menu, BrowserWindow, dialog }, deadlineMs) => {
+        const getItem = () => Menu.getApplicationMenu().items.find(item => item.label === "File").submenu.items.find(item => item.label === "Reload Thread Resources");
+        const item = getItem();
         if (!item?.enabled) throw new Error("Missing enabled native resource reload action");
         // A successful explicit reload opens no native dialog. Fail immediately
         // on a reload error rather than hanging on an unattended OS modal in CI.
         const showMessageBox = dialog.showMessageBox;
+        let failure;
         dialog.showMessageBox = async (...args) => {
           const options = args.at(-1);
-          throw new Error(`${options.message}: ${options.detail ?? ""}`);
+          if (options.type !== "error" || options.message !== "Could not reload thread resources.") return showMessageBox.apply(dialog, args);
+          failure = new Error(`${options.message}: ${options.detail ?? ""}`);
+          return { response: 0, checkboxChecked: false };
         };
-        try { await item.click(item, BrowserWindow.getFocusedWindow(), {}); }
+        try {
+          // Electron's MenuItem click wrapper does not return the async handler's promise.
+          item.click(item, BrowserWindow.getFocusedWindow(), {});
+          const deadline = Date.now() + deadlineMs;
+          while (!getItem()?.enabled && !failure) {
+            if (Date.now() >= deadline) throw new Error("Reload menu did not return to idle");
+            await new Promise(resolve => setTimeout(resolve, 50));
+          }
+          if (failure) throw failure;
+        }
         finally { dialog.showMessageBox = showMessageBox; }
-      });
-      await waitReloadEnabled();
+      }, timeout);
     };
     const prior = await page.evaluate(id => window.pi.client.getThread(id), thread.id);
     const callsBeforeAddition = fixture.requests.length;
