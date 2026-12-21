@@ -95,14 +95,14 @@ export function createWorkspaceHandlers(pi: PiClient, workspace: string) {
       if (remaining) active.set(threadId, remaining); else active.delete(threadId);
     }
   };
-  const reload = async (raw: unknown, operation: () => Promise<void>) => {
+  const reload = async (raw: unknown, operation: (snapshot: Awaited<ReturnType<typeof owned>>) => Promise<void>) => {
     const threadId = id.parse(raw);
     if (active.has(threadId) || reloading.has(threadId)) throw new Error("Thread is in use");
     reloading.add(threadId);
     try {
-      const { metadata } = await owned(threadId);
-      if (metadata.archived || metadata.status === "running") throw new Error("Thread is not idle");
-      await operation();
+      const snapshot = await owned(threadId);
+      if (snapshot.metadata.archived || snapshot.metadata.status === "running") throw new Error("Thread is not idle");
+      await operation(snapshot);
     } finally { reloading.delete(threadId); }
   };
 

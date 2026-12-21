@@ -321,6 +321,8 @@ try {
     await stop().waitFor({ state: "visible", timeout });
     await assistant().filter({ hasText: "Streaming fixture" }).waitFor({ timeout });
     assert.equal(await assistant().filter({ hasText: "Verified markdown" }).count(), 0);
+    assert.equal(await app.evaluate(({ Menu }) => Menu.getApplicationMenu().items.find(item => item.label === "File")
+      .submenu.items.find(item => item.label === "Reload Thread Resources")?.enabled), false, "Reload must be disabled while the provider is streaming");
     await screenshot("02-streaming");
     fixture.release();
     await answer("Verified markdown");
@@ -564,6 +566,7 @@ try {
       'pi.on("session_start", () => {' +
       'pi.events.emit("pi-desktop:menu", { command: "reload-proof-' + version + '", label: "Reload proof ' + version + '", location: "sidebar" });' +
       'pi.events.emit("pi-desktop:widget", { id: "reload-proof", location: "header", lines: ["Reload ' + version + '"] });' +
+      'pi.events.emit("pi-desktop:app", { id: "reload-app", title: "Reloaded app", location: "sidebar", html: "<h1>Native app ' + version + '</h1>" });' +
       '}); }');
     const reloadEnabled = () => app.evaluate(({ Menu }) => Menu.getApplicationMenu().items.find(item => item.label === "File")
       .submenu.items.find(item => item.label === "Reload Thread Resources")?.enabled === true);
@@ -591,6 +594,9 @@ try {
     await reloadResources();
     await page.getByRole("button", { name: "Reload proof first", exact: true }).waitFor({ timeout });
     await page.getByText("Reload first", { exact: true }).waitFor({ timeout });
+    const reloadApp = page.locator('[data-native-app-id="reload-app"]');
+    const reloadGuest = reloadApp.frameLocator('[data-slot="native-app-frame"]');
+    await reloadGuest.getByText("Native app first", { exact: true }).waitFor({ timeout });
     await waitReloadEnabled();
     assert.equal(await composer().inputValue(), "Unsent draft survives resource reload");
     await composer().fill("");
@@ -608,15 +614,21 @@ try {
     assert.equal(fixture.requests.length, callsBeforeAddition + 1);
     const callsBeforeReload = fixture.requests.length;
     await page.evaluate(id => window.pi.client.sendMessage(id, { content: "/reload-proof-first" }), second);
+    await selectModel(extensionProvider, extensionModel, extensionName);
+    const extensionConfig = (await page.evaluate(id => window.pi.client.getThread(id), thread.id)).metadata.config;
+    assert.equal(extensionConfig.provider, extensionProvider);
+    assert.equal(extensionConfig.modelId, extensionModel);
     await writeReloadFixture("second");
     await reloadResources();
     const actualReloadCommands = await page.evaluate(async id =>
       (await window.pi.setMenuThread(id)).items.filter(item => item.command.startsWith("reload-proof-")).map(item => item.command), thread.id);
     console.log("RELOAD_EDIT_COMMANDS", JSON.stringify(actualReloadCommands));
     assert.deepEqual(actualReloadCommands, ["reload-proof-second"], "An edited extension must replace the old command, not reuse its cached factory");
+    assert.deepEqual((await page.evaluate(id => window.pi.client.getThread(id), thread.id)).metadata.config, extensionConfig);
     await page.getByRole("button", { name: "Reload proof second", exact: true }).waitFor({ timeout });
     assert.equal(await page.getByRole("button", { name: "Reload proof first", exact: true }).count(), 0);
     await page.getByText("Reload second", { exact: true }).waitFor({ timeout });
+    await reloadGuest.getByText("Native app second", { exact: true }).waitFor({ timeout });
     await waitReloadEnabled();
     await page.getByRole("button", { name: "Reload proof second", exact: true }).click();
     await page.waitForFunction(async id => (await window.pi.client.getThread(id)).metadata.title === "Reload proof second executed", thread.id);
@@ -634,10 +646,11 @@ try {
     await reloadResources();
     await page.getByRole("button", { name: "Reload proof second", exact: true }).waitFor({ state: "hidden", timeout });
     await page.getByText("Reload second", { exact: true }).waitFor({ state: "hidden", timeout });
+    await reloadApp.waitFor({ state: "detached", timeout });
     await waitReloadEnabled();
     const afterRemoval = await page.evaluate(id => window.pi.client.getThread(id), thread.id);
     assert.equal(JSON.stringify(afterRemoval.messages), JSON.stringify(prior.messages));
-    assert.deepEqual(afterRemoval.metadata.config, prior.metadata.config);
+    assert.deepEqual(afterRemoval.metadata.config, extensionConfig);
     assert.equal(fixture.requests.length, callsBeforeReload);
     await page.evaluate(id => window.pi.client.sendMessage(id, { content: "E2E_RESUME" }), second);
     assert((await page.evaluate(id => window.pi.client.getThread(id), second)).messages.some(message =>
@@ -646,7 +659,7 @@ try {
     await send("E2E_RESUME_AFTER_RELOAD");
     await assistant().filter({ hasText: "Resumed fixture verified." }).nth(1).waitFor({ timeout });
     await answer("Resumed fixture verified.");
-    assert.equal(fixture.requests.at(-1).model, model);
+    assert.equal(fixture.requests.at(-1).model, extensionModel);
     console.log("RELOAD_E2E_OK trusted project resources, edit/remove, preserved thread, second live session, continued chat");
   }
   await close();

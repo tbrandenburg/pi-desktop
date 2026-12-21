@@ -201,6 +201,9 @@ async function start(workspace: string, save: (update: Preferences) => void) {
     assertSender(event);
     const request = z.object({ threadId: id.max(256), version: z.number().int().positive() }).strict().parse(raw);
     const ticket = desktopMenu.beginOpenApp(request.threadId, request.version);
+    // session_start can publish fresh apps before the reopened session is ready.
+    // Keep the original ticket so selection, navigation and replacement still revoke it.
+    if (reloadFlight?.threadId === request.threadId) await reloadFlight.promise.catch(() => {});
     return guard(request.threadId, async () => desktopMenu.openApp(request.threadId, request.version, ticket));
   });
   ipcMain.handle("pi:callNativeAppTool", async (event, raw) => {
@@ -264,7 +267,8 @@ async function start(workspace: string, save: (update: Preferences) => void) {
   const reloadSelectedThread = async () => {
     const threadId = desktopMenu.actions().threadId;
     if (!threadId || reloadFlight || quitting) return;
-    const promise = reload(threadId, async () => {
+    let selectionFailed = false;
+    const promise = reload(threadId, async ({ metadata: { config: previous } }) => {
       const resources = desktopMenu.resources(threadId);
       if (!resources) throw new Error("No live thread resources");
       const scope: { resources?: ThreadResources } = { resources };
@@ -274,7 +278,24 @@ async function start(workspace: string, save: (update: Preferences) => void) {
       try {
         await subscriptions.reload(threadId,
           () => reopening.run("shutdown", () => getPiThreadSupervisor().evictThread(threadId)),
-          () => desktopMenu.remove(threadId), open => reopening.run(scope, open));
+          () => desktopMenu.remove(threadId), async open => {
+            await reopening.run(scope, open);
+            // Pi resolves persisted models before extension providers register on cold open.
+            // Restore a previously selected model through the public adapter before reattaching snapshots.
+            if (!previous?.provider || !previous.modelId || (previous.provider === "unknown" && previous.modelId === "unknown")) return;
+            try {
+              const current = (await pi.getThread(threadId)).metadata.config;
+              const changed = current?.provider !== previous.provider || current?.modelId !== previous.modelId;
+              if (changed) await pi.setModel(threadId, { provider: previous.provider, modelId: previous.modelId });
+              if (previous.thinkingLevel !== undefined && (changed || current?.thinkingLevel !== previous.thinkingLevel)) {
+                await pi.setThinkingLevel(threadId, z.enum(["off", "minimal", "low", "medium", "high", "xhigh"]).parse(previous.thinkingLevel));
+              }
+              const restored = (await pi.getThread(threadId)).metadata.config;
+              selectionFailed = restored?.provider !== previous.provider || restored?.modelId !== previous.modelId
+                || (previous.thinkingLevel !== undefined && restored?.thinkingLevel !== previous.thinkingLevel);
+            } catch { selectionFailed = true; }
+          });
+        if (selectionFailed) throw new Error("Model selection could not be restored");
         // Pi reports extension failures as diagnostics. Keep the recovered
         // session attached so the user can fix the file and retry.
         if (desktopMenu.resources(threadId) !== resources || resources.resourceLoader.getExtensions().errors.length) {
@@ -292,7 +313,8 @@ async function start(workspace: string, save: (update: Preferences) => void) {
     catch {
       if (!quitting && !win.isDestroyed()) await dialog.showMessageBox(win, {
         type: "error", message: "Could not reload thread resources.",
-        detail: "Check for extension errors and try again on an idle, saved thread with no pending work.",
+        detail: selectionFailed ? "The previous model or thinking level could not be restored. Check the model selection before continuing."
+          : "Check for extension errors and try again on an idle, saved thread with no pending work.",
       });
     } finally {
       reloadFlight = undefined;

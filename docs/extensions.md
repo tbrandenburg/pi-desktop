@@ -134,7 +134,10 @@ model-callable reload tool.
 
 Pi reloads the same thread’s resource loader and settings, so edits to an
 existing extension file take effect. If Pi reports an extension loading error,
-other extensions may still be available. Fix the file and reload again.
+other extensions may still be available. Fix the file and reload again. If
+an extension-provided selected model is no longer available, the desktop
+reports that the previous selection could not be restored; check the model
+picker before continuing.
 
 Session-scoped contributions (including native app leases, themes and Live UI)
 are cleared during eviction. Extensions can publish fresh contributions on

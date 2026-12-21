@@ -634,13 +634,15 @@ it("reloads a saved selected thread without loading newly added untrusted projec
   // Creating a normal thread invalidates the supervisor's saved-session catalog.
   const second = (await call("createThread") as { metadata: { id: string } }).metadata.id;
   const globalFile = join(agentDir, "extensions", "reload-test.ts");
+  const providerFile = join(agentDir, "extensions", "reload-provider.ts");
   const projectDir = join(workspace, ".pi", "extensions");
   const projectFile = join(projectDir, "untrusted-reload.ts");
-  const type = (id: string, label: string) => `export default function(pi) {
+  const type = (id: string, label: string, nativeApp = false) => `export default function(pi) {
     pi.registerCommand("${id}", { handler: async () => pi.setSessionName("${label}") });
     pi.on("session_start", () => pi.events.emit("pi-desktop:menu", {
       command: "${id}", label: "${label}", location: "sidebar",
     }));
+    ${nativeApp ? 'pi.on("session_start", () => pi.events.emit("pi-desktop:app", { id: "reload-app", html: "<h1>Reloaded app</h1>", location: "header", tools: { refresh: () => ({ content: [{ type: "text", text: "Reloaded" }] }) } }));' : ""}
   }`;
   type Item = { label?: string; enabled?: boolean; click?: () => Promise<void>; submenu?: Item[] };
   type Actions = import("../shared/desktop-actions.js").DesktopActions;
@@ -657,6 +659,11 @@ it("reloads a saved selected thread without loading newly added untrusted projec
     await mkdir(projectDir, { recursive: true });
     await writeFile(projectFile, type("untrusted-reload", "Untrusted reload resource"));
     await writeFile(globalFile, type("trusted-reload", "Trusted reload resource"));
+    await writeFile(providerFile, `export default function(pi) {
+      pi.registerProvider("reload-provider", { baseUrl: "http://127.0.0.1:1/v1", api: "openai-completions", apiKey: "fixture",
+        models: [{ id: "reload-model", name: "Reload model", reasoning: true, input: ["text"], contextWindow: 8192, maxTokens: 1024,
+          cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 } }] });
+    }`);
     expect(actions().items.some(i => i.command === "trusted-reload")).toBe(false);
     expect(findReload().enabled).toBe(true);
     await findReload().click!();
@@ -666,16 +673,33 @@ it("reloads a saved selected thread without loading newly added untrusted projec
     await expect(call("callNativeAppTool", { threadId, url: lease.url, name: "refresh", args: "{}" })).rejects.toThrow("Tool not available");
     expect((await call("getThread", threadId) as { messages: unknown[] }).messages).toEqual(prior.messages);
     expect(shell.dialog.showMessageBox).not.toHaveBeenCalled();
-    await writeFile(globalFile, type("edited-reload", "Edited resource"));
+    await call("setModel", threadId, { provider: "reload-provider", modelId: "reload-model" });
+    await call("setThinkingLevel", threadId, "low");
+    const expectedConfig = { provider: "reload-provider", modelId: "reload-model", thinkingLevel: "low" };
+    expect((await call("getThread", threadId) as { metadata: { config: unknown } }).metadata.config).toEqual(expectedConfig);
+    await writeFile(globalFile, type("edited-reload", "Edited resource", true));
     // Start another cold open during the gap between menu cleanup and reopen.
     let begin!: () => void;
     const removed = new Promise<void>(resolve => { begin = resolve; });
     const concurrent = removed.then(() => call("createThread")) as Promise<{ metadata: { id: string } }>;
+    let openApp: Promise<{ url: string }> | undefined;
     shell.contents.send.mockImplementation((channel, state) => {
-      if (channel === "pi:desktopActions" && state.threadId === threadId && !state.items.length) begin();
+      if (channel !== "pi:desktopActions" || state.threadId !== threadId) return;
+      if (!state.items.length) begin();
+      const app = state.apps.find((item: { id: string }) => item.id === "reload-app");
+      if (app && !openApp) {
+        // Renderer mounts fresh contributions immediately, before the reload resolves.
+        openApp = call("openNativeApp", { threadId, version: app.version }) as Promise<{ url: string }>;
+        void openApp.catch(() => {});
+      }
     });
     try {
       await findReload().click!();
+      expect(openApp).toBeDefined();
+      expect((await call("getThread", threadId) as { metadata: { config: unknown } }).metadata.config).toEqual(expectedConfig);
+      const freshLease = await openApp!;
+      expect(await call("callNativeAppTool", { threadId, url: freshLease.url, name: "refresh", args: "{}" }))
+        .toEqual({ content: [{ type: "text", text: "Reloaded" }] });
       const otherId = (await concurrent).metadata.id;
       const otherActions = call("setMenuThread", otherId) as Actions;
       expect(otherActions.items.filter(i => i.command.endsWith("-reload")).map(i => i.command)).toEqual(["edited-reload"]);
@@ -697,10 +721,19 @@ it("reloads a saved selected thread without loading newly added untrusted projec
     await findReload().click!();
     expect(actions().items.some(i => i.command.endsWith("-reload"))).toBe(false);
     expect(shell.dialog.showMessageBox).toHaveBeenCalledOnce();
+    expect((await call("getThread", threadId) as { metadata: { config: unknown } }).metadata.config).toEqual(expectedConfig);
+    await rm(providerFile);
+    await findReload().click!();
+    expect(shell.dialog.showMessageBox).toHaveBeenCalledTimes(2);
+    expect(shell.dialog.showMessageBox.mock.calls.at(-1)?.[1]).toMatchObject({ detail: expect.stringContaining("model or thinking level") });
+    expect((await call("getThread", threadId) as { messages: unknown[] }).messages).toEqual(prior.messages);
+    await call("sendMessage", threadId, { content: "/menu-fixture" });
+    expect((await call("getThread", threadId) as { metadata: { title: string } }).metadata.title).toBe("Menu fixture executed");
     const previous = call("setMenuThread", second) as Actions;
     expect(previous.items.some(i => i.command === "trusted-reload")).toBe(false);
   } finally {
     await rm(globalFile, { force: true });
+    await rm(providerFile, { force: true });
     await rm(projectDir, { recursive: true, force: true });
     call("unsubscribe", "reload-test");
     call("setMenuThread", null);
