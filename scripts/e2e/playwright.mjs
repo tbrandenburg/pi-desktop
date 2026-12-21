@@ -611,6 +611,12 @@ try {
     assert.equal(fixture.requests.length, callsBeforeAddition, "Adding resources must never invoke a model");
     // E2E_RESUME checks for an earlier streamed reply in this thread's own history.
     await page.evaluate(id => window.pi.client.sendMessage(id, { content: "E2E_STREAM" }), second);
+    // sendMessage resolves on preflight acceptance, not completion of the turn.
+    await page.waitForFunction(async id => {
+      const snapshot = await window.pi.client.getThread(id);
+      return snapshot.metadata.status === "idle" && snapshot.messages.some(message =>
+        message.role === "assistant" && JSON.stringify(message.content).includes("Verified markdown"));
+    }, second, { timeout });
     assert.equal(fixture.requests.length, callsBeforeAddition + 1);
     const callsBeforeReload = fixture.requests.length;
     await page.evaluate(id => window.pi.client.sendMessage(id, { content: "/reload-proof-first" }), second);
@@ -655,8 +661,12 @@ try {
     assert.deepEqual(afterRemoval.metadata.config, extensionConfig);
     assert.equal(fixture.requests.length, callsBeforeReload);
     await page.evaluate(id => window.pi.client.sendMessage(id, { content: "E2E_RESUME" }), second);
-    assert((await page.evaluate(id => window.pi.client.getThread(id), second)).messages.some(message =>
-      message.role === "assistant" && JSON.stringify(message.content).includes("Resumed fixture verified.")));
+    await page.waitForFunction(async id => {
+      const snapshot = await window.pi.client.getThread(id);
+      return snapshot.metadata.status === "idle" && snapshot.messages.some(message =>
+        message.role === "assistant" && JSON.stringify(message.content).includes("Resumed fixture verified."));
+    }, second, { timeout });
+    assert.equal(fixture.requests.at(-1).model, model);
     await page.evaluate(id => window.pi.client.deleteThread(id), second);
     await send("E2E_RESUME_AFTER_RELOAD");
     await assistant().filter({ hasText: "Resumed fixture verified." }).nth(1).waitFor({ timeout });
