@@ -242,6 +242,7 @@ async function start(workspace: string, save: (update: Preferences) => void) {
   });
 
   const subscriptions = createThreadSubscriptions(pi, (key, value) => {
+    if (value.type === "compaction_start" || value.type === "compaction_end") desktopMenu.refresh(value.threadId);
     if (!win.isDestroyed()) win.webContents.send("pi:event", key, value);
   });
   let reloadFlight: { threadId: string; promise: Promise<void> } | undefined;

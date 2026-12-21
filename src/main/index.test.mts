@@ -741,3 +741,60 @@ it("reloads a saved selected thread without loading newly added untrusted projec
     await call("deleteThread", second);
   }
 });
+
+it("disables native reload during manual extension compaction and enables it again after completion", async () => {
+  const { SessionManager } = await import("@earendil-works/pi-coding-agent");
+  const agentDir = join(root, "agent");
+  const sessionDir = join(agentDir, "sessions", "--" + workspace.replace(/^[/\\]/, "").replace(/[/\\:]/g, "-") + "--");
+  const saved = SessionManager.create(workspace, sessionDir);
+  const usage = { input: 100, output: 20, cacheRead: 0, cacheWrite: 0, totalTokens: 120,
+    cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } };
+  for (let i = 0; i < 5; i++) {
+    saved.appendMessage({ role: "user", content: `Prompt ${i} ` + "old text ".repeat(2000), timestamp: Date.now() });
+    saved.appendMessage({ role: "assistant", content: [{ type: "text", text: `Answer ${i} ` + "old answer ".repeat(2000) }],
+      api: "openai-completions", provider: "compact-fixture", model: "fixture", usage, stopReason: "stop", timestamp: Date.now() });
+  }
+  saved.appendSessionInfo("Manual compaction fixture");
+  const threadId = saved.getSessionId();
+  const otherThread = (await call("createThread") as import("@assistant-ui/react-pi").PiThreadSnapshot).metadata.id;
+  const extension = join(agentDir, "extensions", "compact-fixture.ts");
+  await writeFile(extension, `export default function(pi) {
+    pi.registerProvider("compact-fixture", { baseUrl: "http://127.0.0.1:1/v1", api: "openai-completions", apiKey: "fixture",
+      models: [{ id: "fixture", name: "Fixture", reasoning: false, input: ["text"], contextWindow: 128000, maxTokens: 4096,
+        cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 } }] });
+    pi.registerCommand("force-compact", { handler: async (_args, ctx) => ctx.compact() });
+    pi.on("session_before_compact", async (event, ctx) => {
+      if (!await ctx.ui.confirm("Compaction fixture", "Continue?", { timeout: 10000 })) return { cancel: true };
+      return { compaction: { summary: "Fixture summary", firstKeptEntryId: event.preparation.firstKeptEntryId, tokensBefore: event.preparation.tokensBefore } };
+    });
+  }`);
+  type Item = { label?: string; enabled?: boolean; click?: () => Promise<void>; submenu?: Item[] };
+  const findReload = () => (shell.menu.buildFromTemplate.mock.calls.at(-1)![0] as Item[]).find(i => i.label === "File")!.submenu!.find(i => i.label === "Reload Thread Resources")!;
+  const snapshot = () => call("getThread", threadId) as Promise<import("@assistant-ui/react-pi").PiThreadSnapshot>;
+  try {
+    await call("subscribe", "compaction-test", threadId, { includeSnapshot: true });
+    await call("setModel", threadId, { provider: "compact-fixture", modelId: "fixture" });
+    call("setMenuThread", threadId);
+    expect(findReload().enabled).toBe(true);
+    await call("sendMessage", threadId, { content: "/force-compact" });
+    await vi.waitFor(async () => expect((await snapshot()).hostUiRequests?.[0]?.kind).toBe("confirm"));
+    const pending = await snapshot();
+    expect(pending.metadata).toMatchObject({ status: "running", compactionActive: true });
+    const wasDisabled = !findReload().enabled;
+    // Even a stale native click must not evict a compacting session.
+    await findReload().click!();
+    expect((await snapshot()).metadata.compactionActive).toBe(true);
+    await call("respondToHostUiRequest", threadId, { requestId: pending.hostUiRequests![0]!.id, confirmed: true });
+    await vi.waitFor(async () => expect((await snapshot()).metadata).toMatchObject({ status: "idle", compactionActive: false }));
+    expect((await snapshot()).messages.some(message => message.role === "compactionSummary")).toBe(true);
+    expect({ wasDisabled, enabledAfter: findReload().enabled }).toEqual({ wasDisabled: true, enabledAfter: true });
+  } finally {
+    const pending = (await snapshot()).hostUiRequests?.[0];
+    if (pending) await call("respondToHostUiRequest", threadId, { requestId: pending.id, dismissed: true });
+    call("unsubscribe", "compaction-test");
+    call("setMenuThread", null);
+    await call("deleteThread", threadId);
+    await call("deleteThread", otherThread);
+    await rm(extension, { force: true });
+  }
+});
