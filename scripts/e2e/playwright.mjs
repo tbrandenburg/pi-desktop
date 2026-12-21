@@ -584,7 +584,7 @@ try {
       await waitReloadEnabled();
     };
     const prior = await page.evaluate(id => window.pi.client.getThread(id), thread.id);
-    const callsBeforeReload = fixture.requests.length;
+    const callsBeforeAddition = fixture.requests.length;
     await composer().fill("Unsent draft survives resource reload");
     await writeReloadFixture("first");
     assert.equal(await page.getByRole("button", { name: "Reload proof first", exact: true }).count(), 0);
@@ -602,6 +602,11 @@ try {
 
     // Keep an independent Pi session live with the old resources.
     const second = await page.evaluate(async () => (await window.pi.client.createThread({ title: "Independent resource session" })).metadata.id);
+    assert.equal(fixture.requests.length, callsBeforeAddition, "Adding resources must never invoke a model");
+    // E2E_RESUME checks for an earlier streamed reply in this thread's own history.
+    await page.evaluate(id => window.pi.client.sendMessage(id, { content: "E2E_STREAM" }), second);
+    assert.equal(fixture.requests.length, callsBeforeAddition + 1);
+    const callsBeforeReload = fixture.requests.length;
     await page.evaluate(id => window.pi.client.sendMessage(id, { content: "/reload-proof-first" }), second);
     await writeReloadFixture("second");
     await reloadResources();
