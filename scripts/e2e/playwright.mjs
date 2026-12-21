@@ -614,6 +614,8 @@ try {
     assert.equal(fixture.requests.length, callsBeforeAddition + 1);
     const callsBeforeReload = fixture.requests.length;
     await page.evaluate(id => window.pi.client.sendMessage(id, { content: "/reload-proof-first" }), second);
+    const availableAfterReload = await page.evaluate(id => window.pi.client.getAvailableModels({ threadId: id }), thread.id);
+    assert(availableAfterReload.some(m => m.provider === extensionProvider && m.modelId === extensionModel), "Reloaded session registry retains extension providers");
     await selectModel(extensionProvider, extensionModel, extensionName);
     const extensionConfig = (await page.evaluate(id => window.pi.client.getThread(id), thread.id)).metadata.config;
     assert.equal(extensionConfig.provider, extensionProvider);
