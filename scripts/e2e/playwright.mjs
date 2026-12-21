@@ -579,10 +579,18 @@ try {
     };
     const reloadResources = async () => {
       await waitReloadEnabled();
-      await app.evaluate(({ Menu, BrowserWindow }) => {
+      await app.evaluate(async ({ Menu, BrowserWindow, dialog }) => {
         const item = Menu.getApplicationMenu().items.find(item => item.label === "File").submenu.items.find(item => item.label === "Reload Thread Resources");
         if (!item?.enabled) throw new Error("Missing enabled native resource reload action");
-        return item.click(item, BrowserWindow.getFocusedWindow(), {});
+        // A successful explicit reload opens no native dialog. Fail immediately
+        // on a reload error rather than hanging on an unattended OS modal in CI.
+        const showMessageBox = dialog.showMessageBox;
+        dialog.showMessageBox = async (...args) => {
+          const options = args.at(-1);
+          throw new Error(`${options.message}: ${options.detail ?? ""}`);
+        };
+        try { await item.click(item, BrowserWindow.getFocusedWindow(), {}); }
+        finally { dialog.showMessageBox = showMessageBox; }
       });
       await waitReloadEnabled();
     };

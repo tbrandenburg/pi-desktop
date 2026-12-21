@@ -696,7 +696,6 @@ it("reloads a saved selected thread without loading newly added untrusted projec
     try {
       await findReload().click!();
       expect(openApp).toBeDefined();
-      expect((await call("getThread", threadId) as { metadata: { config: unknown } }).metadata.config).toEqual(expectedConfig);
       const freshLease = await openApp!;
       expect(await call("callNativeAppTool", { threadId, url: freshLease.url, name: "refresh", args: "{}" }))
         .toEqual({ content: [{ type: "text", text: "Reloaded" }] });
@@ -704,6 +703,7 @@ it("reloads a saved selected thread without loading newly added untrusted projec
       const otherActions = call("setMenuThread", otherId) as Actions;
       expect(otherActions.items.filter(i => i.command.endsWith("-reload")).map(i => i.command)).toEqual(["edited-reload"]);
       await call("deleteThread", otherId);
+      expect((await call("getThread", threadId) as { metadata: { config: unknown } }).metadata.config).toEqual(expectedConfig);
     } finally {
       shell.contents.send.mockReset();
     }

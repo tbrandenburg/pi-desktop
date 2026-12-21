@@ -2,7 +2,7 @@ import { expect, it } from "vitest";
 import { mkdir, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { DefaultResourceLoader, SessionManager, SettingsManager } from "@earendil-works/pi-coding-agent";
+import { createAgentSession, DefaultResourceLoader, ModelRuntime, SessionManager, SettingsManager } from "@earendil-works/pi-coding-agent";
 import { createPiNodeClient, getPiThreadSupervisor } from "@assistant-ui/react-pi/node";
 
 // Acceptance contract for explicit reload: the existing extension lifecycle
@@ -50,6 +50,44 @@ it("emits native extension shutdown before reopening an evicted persisted thread
     expect(afterEviction).toEqual(["start", "shutdown"]);
   } finally {
     await getPiThreadSupervisor().dispose();
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+// Pi issue #8810: a resumed model must be resolved from native provider
+// registrations before session_start, not repaired by firing model_select later.
+it("restores an extension-defined persisted model before native session startup", async () => {
+  const root = await mkdtemp(join(tmpdir(), "pi-resume-model-"));
+  const cwd = join(root, "workspace");
+  const agentDir = join(root, "agent");
+  await Promise.all([cwd, agentDir].map(path => mkdir(path, { recursive: true })));
+  const saved = SessionManager.create(cwd, join(root, "sessions"));
+  saved.appendModelChange("resume-provider", "resume-model");
+  saved.appendThinkingLevelChange("low");
+  saved.appendMessage({ role: "user", content: "Resume fixture", timestamp: Date.now() });
+  const settingsManager = SettingsManager.create(cwd, agentDir, { projectTrusted: false });
+  const starts: { provider?: string; modelId?: string }[] = [];
+  const modelSelections: string[] = [];
+  const resourceLoader = new DefaultResourceLoader({ cwd, agentDir, settingsManager, extensionFactories: [pi => {
+    pi.registerProvider("resume-provider", { baseUrl: "http://127.0.0.1:1/v1", api: "openai-completions", apiKey: "fixture",
+      models: [{ id: "resume-model", name: "Resume fixture", reasoning: true, input: ["text"], contextWindow: 8192, maxTokens: 1024,
+        cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 } }] });
+    pi.on("session_start", (_event, ctx) => { starts.push({ provider: ctx.model?.provider, modelId: ctx.model?.id }); });
+    pi.on("model_select", event => { modelSelections.push(event.source); });
+  }] });
+  let session: Awaited<ReturnType<typeof createAgentSession>>["session"] | undefined;
+  try {
+    await resourceLoader.reload();
+    const modelRuntime = await ModelRuntime.create({ authPath: join(agentDir, "auth.json"), modelsPath: null, allowModelNetwork: false });
+    const persisted = SessionManager.open(saved.getSessionFile()!);
+    ({ session } = await createAgentSession({ cwd, agentDir, settingsManager, resourceLoader, sessionManager: persisted, modelRuntime }));
+    await session.bindExtensions({});
+    expect(session.modelRuntime.getModel("resume-provider", "resume-model")).toBeDefined();
+    expect({ starts, thinkingLevel: session.thinkingLevel, modelSelections }).toEqual({
+      starts: [{ provider: "resume-provider", modelId: "resume-model" }], thinkingLevel: "low", modelSelections: [],
+    });
+  } finally {
+    session?.dispose();
     await rm(root, { recursive: true, force: true });
   }
 });

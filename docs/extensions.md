@@ -125,7 +125,7 @@ Use **File → Reload Thread Resources** after editing an extension, skill or
 prompt in an idle, saved conversation. The desktop uses the published
 assistant-ui [idle eviction API](https://github.com/assistant-ui/assistant-ui/pull/11328)
 to close that session and reopen its saved history through Pi's normal resource
-loader. The thread ID, messages and saved model are preserved; other live
+loader. The thread ID, messages and saved model are intended to be preserved; other live
 threads are not evicted. Running, compacting, queued or unsaved sessions cannot
 be reloaded. Project trust remains the decision made when the workspace was
 opened; restart to reconsider trust. The native CLI `/reload` command remains
@@ -135,9 +135,16 @@ model-callable reload tool.
 Pi reloads the same thread’s resource loader and settings, so edits to an
 existing extension file take effect. If Pi reports an extension loading error,
 other extensions may still be available. Fix the file and reload again. If
-an extension-provided selected model is no longer available, the desktop
+an extension-provided selected model cannot be restored, the desktop
 reports that the previous selection could not be restored; check the model
 picker before continuing.
+
+Development blockers: the native shutdown fix in [assistant-ui #11513](https://github.com/assistant-ui/assistant-ui/pull/11513)
+is not yet included in the pinned adapter. [Pi #8810](https://github.com/earendil-works/pi/issues/8810)
+also affects persisted extension-defined model selections during native SDK startup.
+Reload does not invoke another model-selection operation to repair this; doing so
+would run native `model_select` hooks and could require interactive approval.
+Both lifecycle and model-preservation acceptance checks must pass before release.
 
 Session-scoped contributions (including native app leases, themes and Live UI)
 are cleared during eviction. Extensions can publish fresh contributions on

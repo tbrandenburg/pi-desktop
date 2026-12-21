@@ -280,23 +280,14 @@ async function start(workspace: string, save: (update: Preferences) => void) {
       try {
         await subscriptions.reload(threadId,
           () => reopening.run("shutdown", () => getPiThreadSupervisor().evictThread(threadId)),
-          () => desktopMenu.remove(threadId), async open => {
-            await reopening.run(scope, open);
-            // Pi resolves persisted models before extension providers register on cold open.
-            // Restore a previously selected model through the public adapter before reattaching snapshots.
-            if (!previous?.provider || !previous.modelId || (previous.provider === "unknown" && previous.modelId === "unknown")) return;
-            try {
-              const current = (await pi.getThread(threadId)).metadata.config;
-              const changed = current?.provider !== previous.provider || current?.modelId !== previous.modelId;
-              if (changed) await pi.setModel(threadId, { provider: previous.provider, modelId: previous.modelId });
-              if (previous.thinkingLevel !== undefined && (changed || current?.thinkingLevel !== previous.thinkingLevel)) {
-                await pi.setThinkingLevel(threadId, z.enum(["off", "minimal", "low", "medium", "high", "xhigh"]).parse(previous.thinkingLevel));
-              }
-              const restored = (await pi.getThread(threadId)).metadata.config;
-              selectionFailed = restored?.provider !== previous.provider || restored?.modelId !== previous.modelId
-                || (previous.thinkingLevel !== undefined && restored?.thinkingLevel !== previous.thinkingLevel);
-            } catch { selectionFailed = true; }
-          });
+          () => desktopMenu.remove(threadId), open => reopening.run(scope, open));
+        // Pi #8810: native startup must resolve extension providers before the
+        // persisted selection. Never correct it by firing user model_select hooks.
+        if (previous?.provider && previous.modelId && !(previous.provider === "unknown" && previous.modelId === "unknown")) {
+          const current = (await pi.getThread(threadId)).metadata.config;
+          selectionFailed = current?.provider !== previous.provider || current?.modelId !== previous.modelId
+            || (previous.thinkingLevel !== undefined && current?.thinkingLevel !== previous.thinkingLevel);
+        }
         if (selectionFailed) throw new Error("Model selection could not be restored");
         // Pi reports extension failures as diagnostics. Keep the recovered
         // session attached so the user can fix the file and retry.
