@@ -643,7 +643,8 @@ try {
     assert((await page.evaluate(id => window.pi.client.getThread(id), second)).messages.some(message =>
       message.role === "assistant" && JSON.stringify(message.content).includes("Resumed fixture verified.")));
     await page.evaluate(id => window.pi.client.deleteThread(id), second);
-    await send("E2E_RESUME");
+    await send("E2E_RESUME_AFTER_RELOAD");
+    await assistant().filter({ hasText: "Resumed fixture verified." }).nth(1).waitFor({ timeout });
     await answer("Resumed fixture verified.");
     assert.equal(fixture.requests.at(-1).model, model);
     console.log("RELOAD_E2E_OK trusted project resources, edit/remove, preserved thread, second live session, continued chat");
