@@ -52,7 +52,7 @@ function update<T>(items: Map<string, T>, key: string, value: T | null) {
 }
 type RunCommand = (id: string, command: string, available: () => boolean) => Promise<void>;
 
-export type ThreadResources = { resourceLoader: DefaultResourceLoader; settingsManager: SettingsManager };
+export type ThreadResources = { resourceLoader: DefaultResourceLoader; settingsManager: SettingsManager; signal?: AbortSignal };
 
 // A factory instance belongs to one Pi resource loader/session, never to the renderer.
 export function createDesktopMenu(changed: () => void, notify: (notice: DesktopNotice) => void) {
@@ -67,6 +67,7 @@ export function createDesktopMenu(changed: () => void, notify: (notice: DesktopN
     prompts: Map<string, DesktopActions["prompts"][number]>;
     exists: (command: string) => boolean;
     idle: () => boolean;
+    cleanup: () => void;
   };
   const sessions = new Map<string, Session>();
   let selected: string | null = null;
@@ -77,10 +78,23 @@ export function createDesktopMenu(changed: () => void, notify: (notice: DesktopN
     const items = new Map<string, Contribution>();
     let context: ExtensionContext | undefined;
     let id: string | undefined;
+    // Capture this opening's signal, not the next reload's mutable holder.
+    const signal = resources?.signal;
+    const cleanup = () => {
+      signal?.removeEventListener("abort", cleanup);
+      if (id && sessions.get(id) === session) {
+        sessions.delete(id);
+        if (selected === id) apps.clear();
+        refresh(id);
+      }
+      context = undefined;
+      id = undefined;
+    };
     const session: Session = {
       resources, items, statuses: new Map(), widgets: new Map(), prompts: new Map(), apps: new Map(),
       exists: command => pi.getCommands().some(c => c.source === "extension" && c.name === command),
       idle: () => context?.isIdle() === true,
+      cleanup,
     };
     pi.events.on("pi-desktop:menu", data => {
       const result = contribution.safeParse(data);
@@ -131,23 +145,18 @@ export function createDesktopMenu(changed: () => void, notify: (notice: DesktopN
       if (result.success && id && selected === id && sessions.get(id) === session) notify(result.data);
     });
     pi.on("session_start", (_event, ctx) => {
+      // The supervisor can abort a cold open while another startup hook awaits.
+      if (signal?.aborted) return;
       context = ctx;
       id = ctx.sessionManager.getSessionId();
       if (selected === id) apps.clear();
       sessions.set(id, session);
+      signal?.addEventListener("abort", cleanup, { once: true });
       refresh(id);
     });
     pi.on("agent_start", () => { if (id) refresh(id); });
     pi.on("agent_settled", () => { if (id) refresh(id); });
-    pi.on("session_shutdown", () => {
-      if (id && sessions.get(id) === session) {
-        sessions.delete(id);
-        if (selected === id) apps.clear();
-        refresh(id);
-      }
-      context = undefined;
-      id = undefined;
-    });
+    pi.on("session_shutdown", cleanup);
   };
   const select = (id: string | null) => {
     if (selected === id) return;
@@ -156,8 +165,9 @@ export function createDesktopMenu(changed: () => void, notify: (notice: DesktopN
     publish();
   };
   const remove = (id: string) => {
+    const session = sessions.get(id);
+    if (session) return session.cleanup();
     if (selected === id) apps.clear();
-    sessions.delete(id);
     refresh(id);
   };
   const menu = (run: RunCommand): MenuItemConstructorOptions[] => {

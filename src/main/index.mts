@@ -94,19 +94,20 @@ async function start(workspace: string, save: (update: Preferences) => void) {
   let invalidating: { ready: Promise<void>; release: () => void } | undefined;
   const pi = createPiNodeClient({
     workspacePath: workspace, agentDir,
-    configureSession: async ({ cwd }) => {
+    configureSession: async ({ cwd, signal }) => {
       const scope = reopening.getStore();
       if (scope !== "shutdown" && scope?.resources) {
         const resources = scope.resources;
         delete scope.resources;
         if (cwd !== workspace) throw new Error("Unexpected reload workspace");
+        resources.signal = signal;
         // Pi invalidates cached factories synchronously on a subsequent reload.
         // Release cold opens before awaiting any extension initialization.
         const loaded = resources.resourceLoader.reload();
         invalidating?.release();
         invalidating = undefined;
         await loaded;
-        return resources;
+        return { settingsManager: resources.settingsManager, resourceLoader: resources.resourceLoader };
       }
       if (invalidating) {
         if (scope === "shutdown") throw new Error("Cannot open a session during extension shutdown");
@@ -129,9 +130,9 @@ async function start(workspace: string, save: (update: Preferences) => void) {
           ] : []),
         ],
       });
-      const resources = { settingsManager, resourceLoader };
+      const resources = { settingsManager, resourceLoader, signal };
       await resourceLoader.reload();
-      return resources;
+      return { settingsManager, resourceLoader };
     },
   });
   const here = dirname(fileURLToPath(import.meta.url));
