@@ -252,6 +252,7 @@ function ModelPicker() {
   const threadId = useAuiState(s => s.threadListItem.externalId ?? s.threadListItem.remoteId);
   const { setModel, setThinkingLevel, status } = usePiRuntimeExtras();
   const [models, setModels] = useState<PiModelInfo[]>([]);
+  const [pickerRevision, refreshPicker] = useState(0);
   const { revision: authRevision, report: reportAuthError } = useContext(AuthUi);
   const [error, setError] = useState("");
   const key = (m: { provider: string; modelId: string }) => JSON.stringify([m.provider, m.modelId]);
@@ -264,7 +265,7 @@ function ModelPicker() {
       .then(items => { if (active) setModels(items); })
       .catch(e => { if (active && !reportAuthError(e)) setError(String(e)); });
     return () => { active = false; };
-  }, [threadId, authRevision, reportAuthError]);
+  }, [threadId, authRevision, pickerRevision, reportAuthError]);
   const config = session?.config;
   const selected = config?.provider && config.modelId ? key({ provider: config.provider, modelId: config.modelId }) : "";
   const options = models.map(m => ({
@@ -276,9 +277,12 @@ function ModelPicker() {
       onOpenChange={open => {
         // Initialize through assistant-ui's own thread lifecycle so the picker
         // reads Pi's real session registry, including extension providers.
-        if (open && !threadId) void aui.threadListItem.initialize().catch(e => {
+        if (!open) return;
+        if (!threadId) void aui.threadListItem.initialize().catch(e => {
           if (!reportAuthError(e)) setError(String(e));
         });
+        // A reloaded session keeps its ID but may have a different provider registry.
+        else refreshPicker(revision => revision + 1);
       }}
       onValueChange={value => {
         const model = models.find(m => key(m) === value);

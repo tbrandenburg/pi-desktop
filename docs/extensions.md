@@ -106,7 +106,7 @@ widgets and statuses are snapshots, not automatic background monitors.
 The agent cannot register commands, shortcuts, HTML or executable UI through
 this tool. Prompt templates only insert drafts. Nothing is persisted across
 session shutdown. To opt out, add `"-builtin:live-ui"` to the native Pi
-`extensions` setting and restart pi-desktop.
+`extensions` setting and reload the selected saved thread (or restart pi-desktop).
 
 ### Scope and programmable extensions
 
@@ -121,11 +121,56 @@ shortcuts and send notifications. The agent can help author such an extension;
 review its code and load it only from a trusted source. Native extensions
 execute with the Pi process's OS permissions, not inside a renderer sandbox.
 
-Today, restart pi-desktop to load new or changed extension files. Native
-in-session resource reload is tracked in [#357](https://github.com/tbrandenburg/pi-desktop/issues/357)
-and depends on [upstream adapter support](https://github.com/assistant-ui/assistant-ui/issues/11302).
-Reload would activate normal extensions through the existing lifecycle; it
-would not expand the graphical component vocabulary. Arbitrary React/HTML is not supported by the text-widget contribution API. Native extensions may instead contribute an isolated app (below).
+Ask Pi to reload resources after creating or editing an extension, skill or
+prompt. The built-in `reload_resources` tool requests a reload after the current
+run settles; it never evicts an active session. Use `/reload` in an idle, saved
+conversation if no model is available. The desktop uses the published
+assistant-ui [idle eviction API](https://github.com/assistant-ui/assistant-ui/pull/11328)
+to close that session and reopen its saved history through Pi's normal resource
+loader. The thread ID, messages and drafts are preserved; Pi restores the saved
+model and thinking level on a best-effort basis. Other live threads are not
+evicted. Running, compacting, queued or unsaved sessions cannot
+be reloaded. Project trust remains the decision made when the workspace was
+opened; restart to reconsider trust. The model can deliberately request
+activation of newly written native code with OS permissions under the existing project trust decision. There is no file
+watcher. Disable the native integration using `"-builtin:reload-resources"` in
+Pi settings and restart or reload. The model receives a fresh-session custom
+message and continues only after successful reload with unchanged model
+selection; a continuation cannot request another reload until a user prompt.
+The adapter may still be releasing its active prompt operation at settlement;
+the host retries only that pre-eviction refusal for up to two seconds, never
+retries teardown or resource loading, and discards superseded requests.
+
+Pi reloads the same thread’s resource loader and settings, so edits to an
+existing extension file take effect. If Pi reports an extension loading error,
+other extensions may still be available. Fix the file and reload again. If
+Pi cannot restore the previous model or thinking level (including when a
+provider has been removed), the desktop keeps the refreshed session and shows
+the previous and current selections in a warning. Check the model picker before
+continuing. Reload does not invoke another model-selection operation; doing so
+would run native `model_select` hooks and could require interactive approval.
+[Pi #8810](https://github.com/earendil-works/pi/issues/8810) is a known
+limitation affecting extension-defined models during native SDK startup.
+
+The pinned adapter includes the native shutdown fix in [assistant-ui #11513](https://github.com/assistant-ui/assistant-ui/pull/11513).
+The strict Pi model-restoration regression remains tracked until the upstream
+fix is published. With the pinned adapter, blocking interactive prompts
+(e.g. `ctx.ui.confirm`) in `session_start` or `resources_discover` cannot be
+answered during a cold open, including reload: the adapter attaches
+subscribers after startup completes. An extension that waits for such a
+prompt can stall indefinitely without an explicit timeout or abort signal.
+Avoid blocking prompts in startup hooks; ask from a command or tool after
+startup instead. The desktop does not auto-approve requests or implement an
+alternate approval channel. If cold startup fails after an extension has
+published contributions, the adapter may not emit shutdown. Explicit thread
+deletion therefore retains a narrow desktop-owned contribution cleanup;
+it cannot clean arbitrary extension-owned resources.
+
+Session-scoped contributions (including native app leases, themes and Live UI)
+are cleared during eviction. Extensions can publish fresh contributions on
+`session_start`; ephemeral Live UI is not restored from the transcript.
+Reload activates normal extensions through the existing lifecycle; it does not
+expand the graphical component vocabulary. Arbitrary React/HTML is not supported by the text-widget contribution API. Native extensions may instead contribute an isolated app (below).
 Consider established rich-UI standards such as MCP Apps separately when a
 concrete requirement justifies them; do not extend Live UI into a custom UI
 language.
@@ -224,14 +269,14 @@ They are harmless in the Pi CLI. No custom HTML, JavaScript, React components
 or terminal widget factories are injected into the main renderer. Native apps
 (below) run in a separate sandbox.
 
-Install extensions through Pi as usual and restart pi-desktop to load changes.
+Install extensions through Pi as usual and ask Pi to reload resources or use `/reload` on an idle, saved thread to load changes.
 Project-local extensions remain subject to Pi project trust. No desktop-specific
 loader or additional permissions are provided. The official build ships no
 user extensions.
 
 ## Native app contributions
 
-A trusted native Pi extension can provide self-contained HTML documents (including CSS and JavaScript) at any existing widget location: `sidebar`, `right-sidebar`, `header`, `composer`, or `footer`. Up to eight apps can coexist per live session, including multiple at the same location. Re-emit an existing ID to replace its content, handlers or location; remove it with `{ id, html: null }`. A ninth distinct ID is ignored until an existing app is removed. Each app has its own frame lease. Horizontal surfaces use host-owned height budgets (15% of window height at header/footer, 20% at composer) and scroll rather than replace the conversation; sidebar apps stack vertically. An empty surface renders nothing. Use Pi's normal extension discovery and restart to activate new files; no custom loader, separate MCP server or change to Live UI.
+A trusted native Pi extension can provide self-contained HTML documents (including CSS and JavaScript) at any existing widget location: `sidebar`, `right-sidebar`, `header`, `composer`, or `footer`. Up to eight apps can coexist per live session, including multiple at the same location. Re-emit an existing ID to replace its content, handlers or location; remove it with `{ id, html: null }`. A ninth distinct ID is ignored until an existing app is removed. Each app has its own frame lease. Horizontal surfaces use host-owned height budgets (15% of window height at header/footer, 20% at composer) and scroll rather than replace the conversation; sidebar apps stack vertically. An empty surface renders nothing. Use Pi's normal extension discovery and reload the selected thread to activate new files; no custom loader, separate MCP server or change to Live UI.
 
 ```ts
 pi.on("session_start", () => {

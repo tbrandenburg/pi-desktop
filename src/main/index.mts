@@ -1,11 +1,16 @@
+import { setTimeout as delay } from "node:timers/promises";
+import { AsyncLocalStorage } from "node:async_hooks";
+import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { app, BrowserWindow, dialog, ipcMain, Menu, nativeTheme, Notification, protocol, shell, type IpcMainInvokeEvent, type OpenDialogOptions } from "electron";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { z } from "zod";
 import { seedBundledProfile } from "./bundled-profile.mjs";
 import { createWorkspaceHandlers, guardUnsupportedCommands } from "./workspace-client.mjs";
-import { createDesktopMenu } from "./desktop-menu.mjs";
+import { createThreadSubscriptions } from "./thread-subscriptions.mjs";
+import { createDesktopMenu, type ThreadResources } from "./desktop-menu.mjs";
 import { createLiveUiExtension } from "./live-ui.mjs";
+import { createReloadResourcesExtension } from "./reload-resources.mjs";
 import { actionLocations } from "../shared/desktop-actions.js";
 import { APP_SCHEME } from "../shared/native-apps.js";
 import { configureUserData } from "./user-data.mjs";
@@ -77,17 +82,40 @@ async function start(workspace: string, save: (update: Preferences) => void) {
   });
   let refreshMenu = () => {};
   let refreshActions = () => {};
-  const desktopMenu = createDesktopMenu(() => { refreshMenu(); refreshActions(); }, ({ message, type }) => {
+  const notify = ({ message, type }: import("../shared/desktop-actions.js").DesktopNotice) => {
     try {
       if (Notification.isSupported()) {
         new Notification({ title: app.getName() + (type === "info" ? "" : " — " + type), body: message }).show();
       }
     } catch { console.warn("Could not display extension notification"); }
-  });
+  };
+  const desktopMenu = createDesktopMenu(() => { refreshMenu(); refreshActions(); }, notify);
   protocol.handle(APP_SCHEME, request => desktopMenu.appFrames.serve(request.url));
+  // configureSession has no thread ID. Only the explicit subscription reopen
+  // can claim its previous loader, once, before any extension code runs.
+  const reopening = new AsyncLocalStorage<{ resources?: ThreadResources } | "shutdown">();
+  let invalidating: { ready: Promise<void>; release: () => void } | undefined;
   const pi = createPiNodeClient({
     workspacePath: workspace, agentDir,
-    configureSession: async ({ cwd }) => {
+    configureSession: async ({ cwd, signal }) => {
+      const scope = reopening.getStore();
+      if (scope !== "shutdown" && scope?.resources) {
+        const resources = scope.resources;
+        delete scope.resources;
+        if (cwd !== workspace) throw new Error("Unexpected reload workspace");
+        resources.signal = signal;
+        // Pi invalidates cached factories synchronously on a subsequent reload.
+        // Release cold opens before awaiting any extension initialization.
+        const loaded = resources.resourceLoader.reload();
+        invalidating?.release();
+        invalidating = undefined;
+        await loaded;
+        return { settingsManager: resources.settingsManager, resourceLoader: resources.resourceLoader };
+      }
+      if (invalidating) {
+        if (scope === "shutdown") throw new Error("Cannot open a session during extension shutdown");
+        await invalidating.ready;
+      }
       const settingsManager = SettingsManager.create(cwd, agentDir, {
         projectTrusted: cwd === workspace && projectTrusted,
       });
@@ -100,11 +128,13 @@ async function start(workspace: string, save: (update: Preferences) => void) {
           { name: "tool-search", factory: createToolSearchExtension(), builtin: true, replaceable: true },
           { name: "mcp", factory: createMcpExtension(), builtin: true, replaceable: true },
           guardUnsupportedCommands,
-          ...(cwd === workspace ? [desktopMenu.factory,
+          ...(cwd === workspace ? [(api: ExtensionAPI) => desktopMenu.factory(api, resources),
             { name: "live-ui", factory: createLiveUiExtension(desktopMenu.runLiveUi), builtin: true, replaceable: true },
+            { name: "reload-resources", factory: (api: ExtensionAPI) => createReloadResourcesExtension((...args) => reloadThread(...args), resources.signal)(api), builtin: true, replaceable: true },
           ] : []),
         ],
       });
+      const resources = { settingsManager, resourceLoader, signal };
       await resourceLoader.reload();
       return { settingsManager, resourceLoader };
     },
@@ -142,10 +172,12 @@ async function start(workspace: string, save: (update: Preferences) => void) {
     }
   };
   const id = z.string().min(1);
-  const { handlers, owned, cancelAll, executeMenuCommand } = createWorkspaceHandlers(pi, workspace);
+  const { handlers, guard, reload, cancelAll, executeMenuCommand } = createWorkspaceHandlers(pi, workspace);
   const deleteThread = handlers.deleteThread;
   handlers.deleteThread = async threadId => {
     await deleteThread(threadId);
+    // A failed cold open may have published contributions before the adapter
+    // lost its session record without shutdown or abort.
     desktopMenu.remove(threadId);
   };
   // Explicit PiClient method allowlist, not a general-purpose invoke bridge.
@@ -176,14 +208,15 @@ async function start(workspace: string, save: (update: Preferences) => void) {
     assertSender(event);
     const request = z.object({ threadId: id.max(256), version: z.number().int().positive() }).strict().parse(raw);
     const ticket = desktopMenu.beginOpenApp(request.threadId, request.version);
-    await owned(request.threadId);
-    return desktopMenu.openApp(request.threadId, request.version, ticket);
+    // session_start can publish fresh apps before the reopened session is ready.
+    // Keep the original ticket so selection, navigation and replacement still revoke it.
+    if (reloadFlight?.threadId === request.threadId) await reloadFlight.promise.catch(() => {});
+    return guard(request.threadId, async () => desktopMenu.openApp(request.threadId, request.version, ticket));
   });
   ipcMain.handle("pi:callNativeAppTool", async (event, raw) => {
     assertSender(event);
     const request = appFrame.extend({ name: id.max(128), args: z.string().max(16384) }).strict().parse(raw);
-    await owned(request.threadId);
-    return desktopMenu.callApp(request.threadId, request.url, request.name, request.args);
+    return guard(request.threadId, () => desktopMenu.callApp(request.threadId, request.url, request.name, request.args));
   });
   ipcMain.handle("pi:releaseNativeApp", (event, raw) => {
     assertSender(event);
@@ -215,39 +248,104 @@ async function start(workspace: string, save: (update: Preferences) => void) {
     return authOperation(() => auth.removeApiKey(authProvider.parse(provider)));
   });
 
-  const subscriptions = new Map<string, { stop?: () => void }>();
-  const unsubscribe = (key: string) => {
-    subscriptions.get(key)?.stop?.();
-    subscriptions.delete(key);
-  };
+  const subscriptions = createThreadSubscriptions(pi, (key, value) => {
+    if (value.type === "compaction_start" || value.type === "compaction_end") desktopMenu.refresh(value.threadId);
+    if (!win.isDestroyed()) win.webContents.send("pi:event", key, value);
+  });
+  let reloadFlight: { threadId: string; promise: Promise<void> } | undefined;
+  let quitting = false;
   const clearSubscriptions = () => {
     desktopMenu.select(null);
-    for (const key of subscriptions.keys()) unsubscribe(key);
+    subscriptions.clear();
   };
-  ipcMain.handle("pi:subscribe", async (event, rawKey, threadId, options) => {
+  ipcMain.handle("pi:subscribe", async (event, rawKey, rawThreadId, options) => {
     assertSender(event);
     const key = id.parse(rawKey);
+    const threadId = id.parse(rawThreadId);
     const parsed = z.object({ includeSnapshot: z.boolean().optional() }).strict().optional().parse(options);
-    if (subscriptions.has(key)) throw new Error("Duplicate subscription");
-    const record: { stop?: () => void } = {};
-    subscriptions.set(key, record);
-    try {
-      await owned(threadId);
-      if (subscriptions.get(key) !== record) return; // unsubscribed during authorization
-      record.stop = pi.subscribe(threadId, (value) => {
-        if (subscriptions.get(key) === record && !win.isDestroyed()) {
-          win.webContents.send("pi:event", key, value);
-        }
-      }, parsed);
-    } catch (error) {
-      if (subscriptions.get(key) === record) unsubscribe(key);
-      throw error;
-    }
+    await subscriptions.subscribe(key, threadId, parsed, async attach => {
+      if (reloadFlight?.threadId === threadId) await reloadFlight.promise.catch(() => {});
+      await guard(threadId, async () => attach());
+    });
   });
   ipcMain.handle("pi:unsubscribe", (event, key) => {
     assertSender(event);
-    unsubscribe(id.parse(key));
+    subscriptions.unsubscribe(id.parse(key));
   });
+  const reloadThread = async (threadId: string, current: () => boolean, resume: boolean) => {
+    if (quitting || !current()) return;
+    if (reloadFlight) {
+      notify({ type: "warning", message: "Resource reload already in progress. Try again." });
+      if (resume) desktopMenu.reportReload(threadId, "Resource reload already in progress. Try again.", false);
+      return;
+    }
+    let unchanged = false;
+    const promise = reload(threadId, async ({ metadata: { config: previous } }) => {
+      const resources = desktopMenu.resources(threadId);
+      if (!resources) throw new Error("No live thread resources");
+      const scope: { resources?: ThreadResources } = { resources };
+      try {
+        await subscriptions.reload(threadId, async () => {
+          // agent_settled precedes the adapter's prompt-finally operation release.
+          // Retry only that pre-eviction refusal; never retry a shutdown or open.
+          const deadline = Date.now() + 2000;
+          for (;;) {
+            if (!current() || quitting) throw new Error("Reload request expired");
+            let release!: () => void;
+            const ready = new Promise<void>(resolve => { release = resolve; });
+            invalidating = { ready, release };
+            try {
+              await reopening.run("shutdown", () => getPiThreadSupervisor().evictThread(threadId));
+              break;
+            } catch (error) {
+              release();
+              invalidating = undefined;
+              if (!(error instanceof Error) || error.message !== `Cannot evict Pi thread ${threadId}: operation in progress` || Date.now() >= deadline) throw error;
+              await delay(20);
+            }
+          }
+        }, open => reopening.run(scope, open));
+        // Pi reports extension failures as diagnostics. Keep the recovered
+        // session attached so the user can fix the file and retry.
+        if (desktopMenu.resources(threadId) !== resources || resources.resourceLoader.getExtensions().errors.length) {
+          throw new Error("Extension load failed");
+        }
+        // Pi #8810: best-effort native restore. Keep the reopened resources and
+        // report any changed selection, never fire corrective model_select hooks.
+        if (previous?.provider && previous.modelId && !(previous.provider === "unknown" && previous.modelId === "unknown")) {
+          const current = (await pi.getThread(threadId)).metadata.config;
+          unchanged = current?.provider === previous.provider && current?.modelId === previous.modelId
+            && (previous.thinkingLevel === undefined || current?.thinkingLevel === previous.thinkingLevel);
+          if (!unchanged) {
+            if (!quitting && !win.isDestroyed()) await dialog.showMessageBox(win, {
+              type: "warning", message: "Thread resources reloaded, but the model selection changed.",
+              detail: `Previous: ${previous.provider}/${previous.modelId} (thinking: ${previous.thinkingLevel ?? "unknown"})\n`
+                + `Current: ${current?.provider && current.modelId ? `${current.provider}/${current.modelId}` : "Unavailable"} (thinking: ${current?.thinkingLevel ?? "unknown"})\n\nCheck the model picker before continuing.`,
+            });
+          }
+        }
+      } finally {
+        delete scope.resources;
+        invalidating?.release();
+        invalidating = undefined;
+      }
+    });
+    reloadFlight = { threadId, promise };
+    let succeeded = false;
+    try { await promise; succeeded = true; }
+    catch {
+      if (!quitting && !win.isDestroyed()) await dialog.showMessageBox(win, {
+        type: "error", message: "Could not reload thread resources.",
+        detail: "Check for extension errors and try again on an idle, saved thread with no pending work.",
+      });
+    } finally {
+      reloadFlight = undefined;
+    }
+    if (succeeded && !quitting) {
+      notify({ type: "info", message: "Thread resources reloaded." });
+      if (resume) desktopMenu.reportReload(threadId, unchanged ? "Thread resources reloaded. You can now use the refreshed resources." : "Thread resources reloaded, but the model selection changed. Select a model before continuing.", unchanged);
+    } else if (resume && !quitting) desktopMenu.reportReload(threadId, "Could not reload thread resources.", false);
+  };
   // A guest iframe load also emits did-start-loading. Only a new main
   // document invalidates renderer subscriptions and mounted app leases.
   win.webContents.on("did-start-navigation", details => {
@@ -319,13 +417,13 @@ async function start(workspace: string, save: (update: Preferences) => void) {
   ]));
   refreshMenu();
   app.on("window-all-closed", () => app.quit());
-  let quitting = false;
   app.on("before-quit", (event) => {
     if (quitting) return;
     event.preventDefault();
     quitting = true;
     clearSubscriptions();
-    void cancelAll().catch(console.error)
+    void Promise.resolve(reloadFlight?.promise).catch(() => {})
+      .then(cancelAll).catch(console.error)
       .then(() => getPiThreadSupervisor().dispose())
       .catch(console.error).finally(() => app.quit());
   });
