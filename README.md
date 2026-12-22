@@ -255,6 +255,11 @@ npm run dev
 This builds and launches the actual Electron app. There is no dev web server
 or browser bridge.
 
+On Linux, Electron requires its `chrome-sandbox` helper to be root-owned with
+mode `4755`. If dependency installation leaves it with different permissions,
+`npm run dev` stops before building and prints the commands to repair it. The
+developer launcher keeps Chromium's sandbox enabled.
+
 > Prefer `make`? `make install && make run` does the same thing.
 
 ## Configuration

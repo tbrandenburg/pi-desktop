@@ -13,6 +13,7 @@
   },
   "scripts": {
     "postinstall": "node scripts/verify-pi-dependencies.mjs",
+    "predev": "node scripts/check-linux-sandbox.mjs",
     "dev": "npm run build && electron .",
     "build:renderer": "vite build",
     "build:main": "node -e \"require('node:fs').rmSync('dist-main',{recursive:true,force:true})\" && tsc -p tsconfig.build.json",
