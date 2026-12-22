@@ -153,7 +153,10 @@ subscribers after startup completes. An extension that waits for such a
 prompt can stall indefinitely without an explicit timeout or abort signal.
 Avoid blocking prompts in startup hooks; ask from a command or tool after
 startup instead. The desktop does not auto-approve requests or implement an
-alternate approval channel.
+alternate approval channel. If cold startup fails after an extension has
+published contributions, the adapter may not emit shutdown. Explicit thread
+deletion therefore retains a narrow desktop-owned contribution cleanup;
+it cannot clean arbitrary extension-owned resources.
 
 Session-scoped contributions (including native app leases, themes and Live UI)
 are cleared during eviction. Extensions can publish fresh contributions on

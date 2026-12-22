@@ -169,6 +169,13 @@ async function start(workspace: string, save: (update: Preferences) => void) {
   };
   const id = z.string().min(1);
   const { handlers, guard, reload, cancelAll, executeMenuCommand } = createWorkspaceHandlers(pi, workspace);
+  const deleteThread = handlers.deleteThread;
+  handlers.deleteThread = async threadId => {
+    await deleteThread(threadId);
+    // A failed cold open may have published contributions before the adapter
+    // lost its session record without shutdown or abort.
+    desktopMenu.remove(threadId);
+  };
   // Explicit PiClient method allowlist, not a general-purpose invoke bridge.
   for (const [name, handler] of Object.entries(handlers)) {
     ipcMain.handle("pi:" + name, (event, ...args: unknown[]) => {

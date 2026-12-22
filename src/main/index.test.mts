@@ -600,7 +600,7 @@ it("preserves app leases on subframe and same-document navigation; revokes them 
   startNavigation({ isMainFrame: true, isSameDocument: false });
   await expect(call("callNativeAppTool", { ...request, url: finalFrame.url })).rejects.toThrow("Tool not available");
   expect((call("setMenuThread", threadId) as import("../shared/desktop-actions.js").DesktopActions).apps).toEqual(snapshot.apps);
-  // Normal deletion now relies on native shutdown alone, including frame revocation.
+  // Deleting the selected session must revoke its frame as well as its contributions.
   const deletedFrame = await call("openNativeApp", { threadId, version: snapshot.apps[0]!.version }) as { url: string };
   expect(serveApp(deletedFrame).status).toBe(200);
   await call("deleteThread", threadId);

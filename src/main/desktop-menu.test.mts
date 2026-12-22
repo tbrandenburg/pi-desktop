@@ -6,7 +6,7 @@ import { DefaultResourceLoader, SessionManager, SettingsManager } from "@earendi
 import { createPiNodeClient, getPiThreadSupervisor } from "@assistant-ui/react-pi/node";
 import { createDesktopMenu } from "./desktop-menu.mjs";
 
-it("does not retain resources or contributions from a deleted thread whose cold open was cancelled", async () => {
+it("cleans resources and contributions when a cancelled or failed cold open is deleted", async () => {
   const root = await mkdtemp(join(tmpdir(), "pi-cancelled-resources-"));
   const cwd = join(root, "workspace"), agentDir = join(root, "agent");
   await Promise.all([cwd, agentDir].map(path => mkdir(path, { recursive: true })));
@@ -20,7 +20,7 @@ it("does not retain resources or contributions from a deleted thread whose cold 
     const starting = new Promise<void>(resolve => { entered = resolve; });
     return { id: saved.getSessionId(), gate, starting, entered, release };
   };
-  const before = pendingThread(), after = pendingThread();
+  const before = pendingThread(), after = pendingThread(), failed = pendingThread();
   const menu = createDesktopMenu(() => {}, () => {});
   const client = createPiNodeClient({ workspacePath: cwd, agentDir, configureSession: async ({ cwd: path, signal }) => {
     const settingsManager = SettingsManager.create(path, agentDir, { projectTrusted: false });
@@ -32,6 +32,18 @@ it("does not retain resources or contributions from a deleted thread whose cold 
       pi => { pi.on("session_start", async (_event, ctx) => {
         if (ctx.sessionManager.getSessionId() === after.id) { after.entered(); await after.gate; }
       }); },
+      pi => {
+        pi.on("session_start", (_event, ctx) => {
+          if (ctx.sessionManager.getSessionId() === failed.id) {
+            pi.events.emit("pi-desktop:app", { id: "proof", location: "sidebar", html: "<h1>Proof</h1>" });
+          }
+        });
+        // User JavaScript can return malformed resource metadata after startup
+        // has already published contributions.
+        pi.on("resources_discover", (_event, ctx) => {
+          if (ctx.sessionManager.getSessionId() === failed.id) return { skillPaths: [42 as unknown as string] };
+        });
+      },
     ] });
     await resourceLoader.reload();
     return { settingsManager, resourceLoader };
@@ -47,7 +59,7 @@ it("does not retain resources or contributions from a deleted thread whose cold 
         await pending.starting;
         expect(Boolean(menu.resources(id))).toBe(pending === after);
         await client.deleteThread(id);
-        // The native cold-open abort invalidates a registered holder without a desktop delete fallback.
+        // Native abort clears the holder before any desktop delete fallback.
         expect(Boolean(menu.resources(id))).toBe(false);
         pending.release();
         await cancelled;
@@ -57,6 +69,29 @@ it("does not retain resources or contributions from a deleted thread whose cold 
         expect(menu.actions().items).toEqual([]);
       } finally { pending.release(); stop(); }
     }
+    const { id } = failed;
+    menu.select(id);
+    let stop: (() => void) | undefined;
+    try {
+      const error = await new Promise<string>(resolve => {
+        stop = client.subscribe(id, event => {
+          if (event.type === "error") resolve(event.error);
+        });
+      });
+      expect(error).toContain("path.startsWith");
+      expect(menu.resources(id)).toBeDefined();
+      const app = menu.actions().apps[0]!;
+      expect(app.id).toBe("proof");
+      const { url } = menu.openApp(id, app.version, menu.beginOpenApp(id, app.version));
+      expect(menu.appFrames.serve(url).status).toBe(200);
+      await client.deleteThread(id);
+      // The pinned adapter cannot emit shutdown for this already-failed open.
+      // Exercise the same narrow fallback the desktop invokes after deletion.
+      menu.remove(id);
+      expect(menu.resources(id)).toBeUndefined();
+      expect(menu.actions().apps).toEqual([]);
+      expect(menu.appFrames.serve(url).status).toBe(404);
+    } finally { stop?.(); }
   } finally {
     before.release(); after.release();
     await getPiThreadSupervisor().dispose();

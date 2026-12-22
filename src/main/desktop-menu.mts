@@ -67,6 +67,7 @@ export function createDesktopMenu(changed: () => void, notify: (notice: DesktopN
     prompts: Map<string, DesktopActions["prompts"][number]>;
     exists: (command: string) => boolean;
     idle: () => boolean;
+    cleanup: () => void;
   };
   const sessions = new Map<string, Session>();
   let selected: string | null = null;
@@ -93,6 +94,7 @@ export function createDesktopMenu(changed: () => void, notify: (notice: DesktopN
       resources, items, statuses: new Map(), widgets: new Map(), prompts: new Map(), apps: new Map(),
       exists: command => pi.getCommands().some(c => c.source === "extension" && c.name === command),
       idle: () => context?.isIdle() === true,
+      cleanup,
     };
     pi.events.on("pi-desktop:menu", data => {
       const result = contribution.safeParse(data);
@@ -265,6 +267,7 @@ export function createDesktopMenu(changed: () => void, notify: (notice: DesktopN
     return removing ? "Live UI contribution removed." : "Live UI contribution updated.";
   };
   return { factory, select, refresh, menu, actions, runAction, runLiveUi,
+    remove: (id: string) => sessions.get(id)?.cleanup(),
     resources: (id: string) => sessions.get(id)?.resources,
     canReload: () => selected !== null && sessions.get(selected)?.idle() === true,
     appFrames: apps.frames,
