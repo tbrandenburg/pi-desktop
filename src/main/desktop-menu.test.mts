@@ -65,7 +65,6 @@ it("cleans resources and contributions when a cancelled or failed cold open is d
         await cancelled;
         expect((await client.listThreads()).some(thread => thread.id === id)).toBe(false);
         expect(Boolean(menu.resources(id))).toBe(false);
-        expect(menu.canReload()).toBe(false);
         expect(menu.actions().items).toEqual([]);
       } finally { pending.release(); stop(); }
     }

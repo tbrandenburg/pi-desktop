@@ -240,7 +240,9 @@ it("authorizes sender, main frame and exact local page before dispatching real P
 
 it("relaunches only after native workspace selection and explicit confirmation", async () => {
   const template = menuTemplate as Array<{ label?: string; submenu?: Array<{ label?: string; click?: () => Promise<void> }> }>;
-  const open = template.find(item => item.label === "File")!.submenu!.find(item => item.label === "Open Workspace…")!.click!;
+  const file = template.find(item => item.label === "File")!.submenu!;
+  expect(file.some(item => item.label === "Reload Thread Resources")).toBe(false);
+  const open = file.find(item => item.label === "Open Workspace…")!.click!;
   shell.dialog.showOpenDialog.mockResolvedValueOnce({ canceled: true, filePaths: [] });
   await open();
   expect(shell.dialog.showOpenDialog).toHaveBeenLastCalledWith(shell.win, {
@@ -281,7 +283,6 @@ it("rejects unsupported TUI commands locally through the real SDK, even without 
   const id = thread.metadata.id;
   const before = await call("getThread", id);
   for (const [command, notice] of [
-    ["/reload", "Use File → Reload Thread Resources to reload agent resources."],
     ["/quit", "Close pi-desktop to exit."],
     ["/exit", "Close pi-desktop to exit."],
     ["/model provider/model", "/model is not supported in pi-desktop."],
@@ -290,8 +291,8 @@ it("rejects unsupported TUI commands locally through the real SDK, even without 
     await expect(call("sendMessage", id, { content: command })).rejects.toThrow(notice);
   }
   expect(await call("getThread", id)).toEqual(before);
-  await expect(call("createThread", { initialMessage: { content: "/reload" } }))
-    .rejects.toThrow("Use File → Reload Thread Resources to reload agent resources.");
+  await expect(call("createThread", { initialMessage: { content: "/settings" } }))
+    .rejects.toThrow("/settings is not supported in pi-desktop.");
   await call("deleteThread", id);
 });
 
@@ -630,7 +631,7 @@ it("isolates contributed themes to the selected live Pi session and clears them 
 });
 
 
-it("reloads a saved selected thread without loading newly added untrusted project resources", async () => {
+it("reloads a saved requesting thread without loading newly added untrusted project resources", async () => {
   const { SessionManager } = await import("@earendil-works/pi-coding-agent");
   const agentDir = join(root, "agent");
   const sessionDir = join(agentDir, "sessions", "--" + workspace.replace(/^[/\\]/, "").replace(/[/\\:]/g, "-") + "--");
@@ -651,10 +652,27 @@ it("reloads a saved selected thread without loading newly added untrusted projec
     }));
     ${nativeApp ? 'pi.on("session_start", () => pi.events.emit("pi-desktop:app", { id: "reload-app", html: "<h1>Reloaded app</h1>", location: "header", tools: { refresh: () => ({ content: [{ type: "text", text: "Reloaded" }] }) } }));' : ""}
   }`;
-  type Item = { label?: string; enabled?: boolean; click?: () => Promise<void>; submenu?: Item[] };
   type Actions = import("../shared/desktop-actions.js").DesktopActions;
   const actions = () => call("setMenuThread", threadId) as Actions;
-  const findReload = () => (shell.menu.buildFromTemplate.mock.calls.at(-1)![0] as Item[]).find(i => i.label === "File")!.submenu!.find(i => i.label === "Reload Thread Resources")!;
+  const requestReload = () => call("sendMessage", threadId, { content: "/reload" });
+  const successes = () => shell.notificationCreate.mock.calls.filter(([options]) =>
+    (options as { body?: string })?.body === "Thread resources reloaded.").length;
+  const waitForReload = (before: number) => vi.waitFor(() => expect(successes()).toBe(before + 1));
+  const reload = async () => {
+    const before = successes();
+    await requestReload();
+    await waitForReload(before);
+  };
+  const waitForReloadError = async (before: number) => {
+    await vi.waitFor(() => {
+      expect(shell.dialog.showMessageBox).toHaveBeenCalledTimes(before + 1);
+      expect(shell.dialog.showMessageBox.mock.calls.at(-1)?.[1]).toMatchObject({
+        type: "error", message: "Could not reload thread resources.",
+      });
+    });
+    // The error dialog runs before reload teardown; observe a real guarded operation.
+    await vi.waitFor(async () => expect(await call("clearQueue", threadId)).toEqual({ steering: [], followUp: [] }));
+  };
   try {
     await call("subscribe", "reload-test", threadId, { includeSnapshot: true });
     actions();
@@ -672,7 +690,6 @@ it("reloads a saved selected thread without loading newly added untrusted projec
           cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 } }] });
     }`);
     expect(actions().items.some(i => i.command === "trusted-reload")).toBe(false);
-    expect(findReload().enabled).toBe(true);
     // A real upstream listener that is not owned by desktop IPC prevents eviction.
     // The existing contribution and lease must survive that refused operation.
     const { getPiThreadSupervisor } = await import("@assistant-ui/react-pi/node");
@@ -683,7 +700,8 @@ it("reloads a saved selected thread without loading newly added untrusted projec
           if (event.type === "snapshot") resolve();
         });
       });
-      await findReload().click!();
+      await requestReload();
+      await waitForReloadError(0);
       expect(shell.dialog.showMessageBox).toHaveBeenCalledExactlyOnceWith(expect.anything(), expect.objectContaining({
         type: "error", message: "Could not reload thread resources.",
       }));
@@ -693,7 +711,7 @@ it("reloads a saved selected thread without loading newly added untrusted projec
         .toEqual({ content: [{ type: "text", text: "Ready" }] });
     } finally { stop?.(); }
     shell.dialog.showMessageBox.mockClear();
-    await findReload().click!();
+    await reload();
     await vi.waitFor(() => expect(actions().items.some(i => i.command === "trusted-reload")).toBe(true));
     expect(actions().items.some(i => i.command === "untrusted-reload")).toBe(false);
     expect(actions().apps).toEqual([]);
@@ -740,7 +758,7 @@ it("reloads a saved selected thread without loading newly added untrusted projec
       }
     });
     try {
-      await findReload().click!();
+      await reload();
       expect(openApp).toBeDefined();
       const freshLease = await openApp!;
       expect(await call("callNativeAppTool", { threadId, url: freshLease.url, name: "refresh", args: "{}" }))
@@ -759,20 +777,24 @@ it("reloads a saved selected thread without loading newly added untrusted projec
     await selectFixture();
     const beforeError = shell.dialog.showMessageBox.mock.calls.length;
     await writeFile(globalFile, "export default function broken(");
-    await findReload().click!();
+    await requestReload();
+    await waitForReloadError(beforeError);
     expect(shell.dialog.showMessageBox).toHaveBeenCalledTimes(beforeError + 1);
     expect(shell.dialog.showMessageBox.mock.calls.at(-1)?.[1]).toMatchObject({ type: "error", message: "Could not reload thread resources." });
     expect(actions().items.some(i => i.command === "edited-reload")).toBe(false);
     await writeFile(globalFile, type("recovered-reload", "Recovered resource"));
     await selectFixture();
     const beforeRecovery = shell.dialog.showMessageBox.mock.calls.length;
-    await findReload().click!();
+    // The request is tied to its originating thread, not the current selection.
+    call("setMenuThread", second);
+    await reload();
+    expect((call("setMenuThread", second) as Actions).items.some(i => i.command === "recovered-reload")).toBe(false);
     await expectSelectionResult(beforeRecovery);
     expect(actions().items.filter(i => i.command.endsWith("-reload")).map(i => i.command)).toEqual(["recovered-reload"]);
     await selectFixture();
     const beforeRemoval = shell.dialog.showMessageBox.mock.calls.length;
     await rm(globalFile);
-    await findReload().click!();
+    await reload();
     expect(actions().items.some(i => i.command.endsWith("-reload"))).toBe(false);
     await expectSelectionResult(beforeRemoval);
     // Removing the actual selected provider deterministically exercises the
@@ -783,16 +805,16 @@ it("reloads a saved selected thread without loading newly added untrusted projec
     let acknowledge!: () => void;
     const dismissed = new Promise<void>(resolve => { acknowledge = resolve; });
     shell.dialog.showMessageBox.mockImplementationOnce(async () => { await dismissed; return { response: 0 }; });
-    const reload = findReload().click!();
+    const beforeSuccess = successes();
+    const requested = requestReload();
     try {
       await vi.waitFor(() => expect(shell.dialog.showMessageBox).toHaveBeenCalledTimes(beforeWarning + 1));
       expect(await config()).not.toEqual(expectedConfig);
       await expectSelectionResult(beforeWarning);
-      expect(findReload().enabled).toBe(false);
+      expect(successes()).toBe(beforeSuccess);
       await expect(call("sendMessage", threadId, { content: "Do not send before warning dismissal" })).rejects.toThrow("Thread resources are reloading");
       await expect(call("setModel", threadId, { provider: "reload-provider", modelId: "reload-model" })).rejects.toThrow("Thread resources are reloading");
-    } finally { acknowledge(); await reload; }
-    expect(findReload().enabled).toBe(true);
+    } finally { acknowledge(); await requested; await waitForReload(beforeSuccess); }
     expect((await call("getThread", threadId) as { messages: unknown[] }).messages).toEqual(prior.messages);
     await call("sendMessage", threadId, { content: "/menu-fixture" });
     expect((await call("getThread", threadId) as { metadata: { title: string } }).metadata.title).toBe("Menu fixture executed");
@@ -809,7 +831,7 @@ it("reloads a saved selected thread without loading newly added untrusted projec
   }
 });
 
-it("disables native reload during manual extension compaction and enables it again after completion", async () => {
+it("rejects reload during manual extension compaction and accepts it after completion", async () => {
   const { SessionManager } = await import("@earendil-works/pi-coding-agent");
   const agentDir = join(root, "agent");
   const sessionDir = join(agentDir, "sessions", "--" + workspace.replace(/^[/\\]/, "").replace(/[/\\:]/g, "-") + "--");
@@ -835,26 +857,27 @@ it("disables native reload during manual extension compaction and enables it aga
       return { compaction: { summary: "Fixture summary", firstKeptEntryId: event.preparation.firstKeptEntryId, tokensBefore: event.preparation.tokensBefore } };
     });
   }`);
-  type Item = { label?: string; enabled?: boolean; click?: () => Promise<void>; submenu?: Item[] };
-  const findReload = () => (shell.menu.buildFromTemplate.mock.calls.at(-1)![0] as Item[]).find(i => i.label === "File")!.submenu!.find(i => i.label === "Reload Thread Resources")!;
   const snapshot = () => call("getThread", threadId) as Promise<import("@assistant-ui/react-pi").PiThreadSnapshot>;
   try {
     await call("subscribe", "compaction-test", threadId, { includeSnapshot: true });
     await call("setModel", threadId, { provider: "compact-fixture", modelId: "fixture" });
     call("setMenuThread", threadId);
-    expect(findReload().enabled).toBe(true);
     await call("sendMessage", threadId, { content: "/force-compact" });
     await vi.waitFor(async () => expect((await snapshot()).hostUiRequests?.[0]?.kind).toBe("confirm"));
     const pending = await snapshot();
     expect(pending.metadata).toMatchObject({ status: "running", compactionActive: true });
-    const wasDisabled = !findReload().enabled;
-    // Even a stale native click must not evict a compacting session.
-    await findReload().click!();
+    // Even a direct command cannot evict a compacting session.
+    await call("sendMessage", threadId, { content: "/reload" });
+    expect(shell.notificationCreate).toHaveBeenCalledWith(expect.objectContaining({ body: "Thread is not idle. Wait for the current operation to finish." }));
+    expect(shell.notificationCreate).not.toHaveBeenCalledWith(expect.objectContaining({ body: "Thread resources reloaded." }));
+    expect((await snapshot()).hostUiRequests).toEqual(pending.hostUiRequests);
     expect((await snapshot()).metadata.compactionActive).toBe(true);
     await call("respondToHostUiRequest", threadId, { requestId: pending.hostUiRequests![0]!.id, confirmed: true });
     await vi.waitFor(async () => expect((await snapshot()).metadata).toMatchObject({ status: "idle", compactionActive: false }));
     expect((await snapshot()).messages.some(message => message.role === "compactionSummary")).toBe(true);
-    expect({ wasDisabled, enabledAfter: findReload().enabled }).toEqual({ wasDisabled: true, enabledAfter: true });
+    await call("sendMessage", threadId, { content: "/reload" });
+    await vi.waitFor(() => expect(shell.notificationCreate).toHaveBeenCalledWith(expect.objectContaining({ body: "Thread resources reloaded." })));
+    expect((await snapshot()).messages.some(message => message.role === "compactionSummary")).toBe(true);
   } finally {
     const pending = (await snapshot()).hostUiRequests?.[0];
     if (pending) await call("respondToHostUiRequest", threadId, { requestId: pending.id, dismissed: true });

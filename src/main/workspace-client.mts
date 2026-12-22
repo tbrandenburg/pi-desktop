@@ -38,7 +38,7 @@ export const guardUnsupportedCommands: ExtensionFactory = (pi) => {
     // Pi dispatches extension commands before input hooks and expands prompt
     // templates afterwards. Let the native session's commands take precedence.
     if (pi.getCommands().some(item => item.name === command)) return;
-    notice.message = command === "reload" ? "Use File → Reload Thread Resources to reload agent resources."
+    notice.message = command === "reload" ? "Resource reload extension is not available."
       : command === "quit" || command === "exit" ? "Close pi-desktop to exit."
       : "/" + command + " is not supported in pi-desktop.";
     return { action: "handled" };

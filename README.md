@@ -276,7 +276,7 @@ The official packaged app keeps desktop application data in `.pi-desktop` under 
 | `<workspace>/.pi/` | Project-local resources, subject to project trust |
 
 Use `PI_CODING_AGENT_DIR` to select an alternative Pi profile. Install
-extensions using the normal Pi CLI, then use **File → Reload Thread Resources** on an idle saved thread (or restart pi-desktop). Native extensions can optionally [contribute desktop UI](docs/extensions.md). Providers
+extensions using the normal Pi CLI, then ask Pi to reload resources (or use `/reload` on an idle saved thread). Native extensions can optionally [contribute desktop UI](docs/extensions.md). Providers
 registered by extensions are discoverable when the model picker initializes
 a new session. This can create an empty conversation in the sidebar.
 

@@ -11,6 +11,8 @@ export async function startFixture() {
   let release;
   let releaseLiveUi;
   const liveUiGate = new Promise(resolve => { releaseLiveUi = resolve; });
+  let releaseReload;
+  const reloadGate = new Promise(resolve => { releaseReload = resolve; });
   let cancelled = false;
   const gate = new Promise(resolve => { release = resolve; });
   const server = createServer(async (req, res) => {
@@ -72,6 +74,29 @@ export async function startFixture() {
         }[operation];
         chunk({ tool_calls: [{ index: 0, id: "live-ui-" + operation + "-" + requests.length, type: "function",
           function: { name: "live_ui", arguments: JSON.stringify(args) } }] });
+        finish("tool_calls");
+      } else if (content.includes("E2E_RELOAD_REQUEST")) {
+        assert(body.tools.some(t => t.function?.name === "reload_resources"), "The real Pi session must declare the reload tool");
+        assert(!body.tools.some(t => t.function?.name === "reload_fixture_fresh"), "The newly written tool cannot be available before reload");
+        chunk({ tool_calls: [{ index: 0, id: "reload-resources-" + requests.length, type: "function",
+          function: { name: "reload_resources", arguments: "{}" } }] });
+        finish("tool_calls");
+      } else if (last.role === "tool" && last.tool_call_id?.startsWith("reload-resources-")) {
+        assert.match(content, /reload/i);
+        assert.match(content, /request|queued|scheduled|after/i, "The tool must acknowledge a future reload, not claim completion");
+        assert(!body.tools.some(t => t.function?.name === "reload_fixture_fresh"), "No new tool may appear during the current run");
+        await reloadGate;
+        chunk({ content: "Reload request queued." });
+        finish();
+      } else if (last.role === "tool" && last.tool_call_id?.startsWith("fresh-reload-")) {
+        assert.match(content, /fresh-reload-tool-ok/);
+        chunk({ content: "Fresh reloaded tool verified." });
+        finish();
+      } else if (/resources (?:were |have been )?reloaded|reload (?:completed|succeeded|successful)/i.test(content)) {
+        assert(body.messages.some(m => JSON.stringify(m.content).includes("E2E_RELOAD_REQUEST")), "Continuation must retain the user's reload request");
+        assert(body.tools.some(t => t.function?.name === "reload_fixture_fresh"), "The refreshed session must expose the newly loaded tool");
+        chunk({ tool_calls: [{ index: 0, id: "fresh-reload-" + requests.length, type: "function",
+          function: { name: "reload_fixture_fresh", arguments: "{}" } }] });
         finish("tool_calls");
       } else if (last.role === "tool" && content.includes("mcp-fixture-")) {
         const match = content.match(/mcp-fixture-(echo|direct|deferred)-ok/);
@@ -149,7 +174,7 @@ export async function startFixture() {
   return {
     url: "http://127.0.0.1:" + server.address().port + "/v1",
     requests, failures,
-    release, releaseLiveUi,
+    release, releaseLiveUi, releaseReload,
     async expectCancelled() {
       const deadline = Date.now() + 10000;
       while (!cancelled && Date.now() < deadline) await delay(50);
@@ -158,6 +183,7 @@ export async function startFixture() {
     async close() {
       release();
       releaseLiveUi();
+      releaseReload();
       server.closeAllConnections();
       await new Promise(resolve => server.close(resolve));
     },

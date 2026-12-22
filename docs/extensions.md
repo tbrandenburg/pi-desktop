@@ -121,17 +121,25 @@ shortcuts and send notifications. The agent can help author such an extension;
 review its code and load it only from a trusted source. Native extensions
 execute with the Pi process's OS permissions, not inside a renderer sandbox.
 
-Use **File → Reload Thread Resources** after editing an extension, skill or
-prompt in an idle, saved conversation. The desktop uses the published
+Ask Pi to reload resources after creating or editing an extension, skill or
+prompt. The built-in `reload_resources` tool requests a reload after the current
+run settles; it never evicts an active session. Use `/reload` in an idle, saved
+conversation if no model is available. The desktop uses the published
 assistant-ui [idle eviction API](https://github.com/assistant-ui/assistant-ui/pull/11328)
 to close that session and reopen its saved history through Pi's normal resource
 loader. The thread ID, messages and drafts are preserved; Pi restores the saved
 model and thinking level on a best-effort basis. Other live threads are not
 evicted. Running, compacting, queued or unsaved sessions cannot
 be reloaded. Project trust remains the decision made when the workspace was
-opened; restart to reconsider trust. The native CLI `/reload` command remains
-unsupported; use the explicit menu action instead. There is no file watcher or
-model-callable reload tool.
+opened; restart to reconsider trust. The model can deliberately request
+activation of newly written native code with OS permissions under the existing project trust decision. There is no file
+watcher. Disable the native integration using `"-builtin:reload-resources"` in
+Pi settings and restart or reload. The model receives a fresh-session custom
+message and continues only after successful reload with unchanged model
+selection; a continuation cannot request another reload until a user prompt.
+The adapter may still be releasing its active prompt operation at settlement;
+the host retries only that pre-eviction refusal for up to two seconds, never
+retries teardown or resource loading, and discards superseded requests.
 
 Pi reloads the same thread’s resource loader and settings, so edits to an
 existing extension file take effect. If Pi reports an extension loading error,
@@ -261,7 +269,7 @@ They are harmless in the Pi CLI. No custom HTML, JavaScript, React components
 or terminal widget factories are injected into the main renderer. Native apps
 (below) run in a separate sandbox.
 
-Install extensions through Pi as usual and use File → Reload Thread Resources on an idle, saved thread to load changes.
+Install extensions through Pi as usual and ask Pi to reload resources or use `/reload` on an idle, saved thread to load changes.
 Project-local extensions remain subject to Pi project trust. No desktop-specific
 loader or additional permissions are provided. The official build ships no
 user extensions.

@@ -68,6 +68,7 @@ export function createDesktopMenu(changed: () => void, notify: (notice: DesktopN
     exists: (command: string) => boolean;
     idle: () => boolean;
     cleanup: () => void;
+    reportReload: (text: string, resume: boolean) => void;
   };
   const sessions = new Map<string, Session>();
   let selected: string | null = null;
@@ -95,6 +96,9 @@ export function createDesktopMenu(changed: () => void, notify: (notice: DesktopN
       exists: command => pi.getCommands().some(c => c.source === "extension" && c.name === command),
       idle: () => context?.isIdle() === true,
       cleanup,
+      reportReload: (text, resume) => {
+        if (context?.isIdle() && !context.hasPendingMessages()) pi.sendMessage({ customType: "pi-desktop:reload", content: text, display: true }, { triggerTurn: resume });
+      },
     };
     pi.events.on("pi-desktop:menu", data => {
       const result = contribution.safeParse(data);
@@ -269,7 +273,7 @@ export function createDesktopMenu(changed: () => void, notify: (notice: DesktopN
   return { factory, select, refresh, menu, actions, runAction, runLiveUi,
     remove: (id: string) => sessions.get(id)?.cleanup(),
     resources: (id: string) => sessions.get(id)?.resources,
-    canReload: () => selected !== null && sessions.get(selected)?.idle() === true,
+    reportReload: (id: string, text: string, resume: boolean) => sessions.get(id)?.reportReload(text, resume),
     appFrames: apps.frames,
     beginOpenApp: (threadId: string, version: number) =>
       apps.beginOpen(selected === threadId ? sessions.get(threadId)?.apps : undefined, version),

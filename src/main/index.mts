@@ -1,3 +1,4 @@
+import { setTimeout as delay } from "node:timers/promises";
 import { AsyncLocalStorage } from "node:async_hooks";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { app, BrowserWindow, dialog, ipcMain, Menu, nativeTheme, Notification, protocol, shell, type IpcMainInvokeEvent, type OpenDialogOptions } from "electron";
@@ -9,6 +10,7 @@ import { createWorkspaceHandlers, guardUnsupportedCommands } from "./workspace-c
 import { createThreadSubscriptions } from "./thread-subscriptions.mjs";
 import { createDesktopMenu, type ThreadResources } from "./desktop-menu.mjs";
 import { createLiveUiExtension } from "./live-ui.mjs";
+import { createReloadResourcesExtension } from "./reload-resources.mjs";
 import { actionLocations } from "../shared/desktop-actions.js";
 import { APP_SCHEME } from "../shared/native-apps.js";
 import { configureUserData } from "./user-data.mjs";
@@ -80,13 +82,14 @@ async function start(workspace: string, save: (update: Preferences) => void) {
   });
   let refreshMenu = () => {};
   let refreshActions = () => {};
-  const desktopMenu = createDesktopMenu(() => { refreshMenu(); refreshActions(); }, ({ message, type }) => {
+  const notify = ({ message, type }: import("../shared/desktop-actions.js").DesktopNotice) => {
     try {
       if (Notification.isSupported()) {
         new Notification({ title: app.getName() + (type === "info" ? "" : " — " + type), body: message }).show();
       }
     } catch { console.warn("Could not display extension notification"); }
-  });
+  };
+  const desktopMenu = createDesktopMenu(() => { refreshMenu(); refreshActions(); }, notify);
   protocol.handle(APP_SCHEME, request => desktopMenu.appFrames.serve(request.url));
   // configureSession has no thread ID. Only the explicit subscription reopen
   // can claim its previous loader, once, before any extension code runs.
@@ -127,6 +130,7 @@ async function start(workspace: string, save: (update: Preferences) => void) {
           guardUnsupportedCommands,
           ...(cwd === workspace ? [(api: ExtensionAPI) => desktopMenu.factory(api, resources),
             { name: "live-ui", factory: createLiveUiExtension(desktopMenu.runLiveUi), builtin: true, replaceable: true },
+            { name: "reload-resources", factory: (api: ExtensionAPI) => createReloadResourcesExtension((...args) => reloadThread(...args), resources.signal)(api), builtin: true, replaceable: true },
           ] : []),
         ],
       });
@@ -268,20 +272,39 @@ async function start(workspace: string, save: (update: Preferences) => void) {
     assertSender(event);
     subscriptions.unsubscribe(id.parse(key));
   });
-  const reloadSelectedThread = async () => {
-    const threadId = desktopMenu.actions().threadId;
-    if (!threadId || reloadFlight || quitting) return;
+  const reloadThread = async (threadId: string, current: () => boolean, resume: boolean) => {
+    if (quitting || !current()) return;
+    if (reloadFlight) {
+      notify({ type: "warning", message: "Resource reload already in progress. Try again." });
+      if (resume) desktopMenu.reportReload(threadId, "Resource reload already in progress. Try again.", false);
+      return;
+    }
+    let unchanged = false;
     const promise = reload(threadId, async ({ metadata: { config: previous } }) => {
       const resources = desktopMenu.resources(threadId);
       if (!resources) throw new Error("No live thread resources");
       const scope: { resources?: ThreadResources } = { resources };
-      let release!: () => void;
-      const ready = new Promise<void>(resolve => { release = resolve; });
-      invalidating = { ready, release };
       try {
-        await subscriptions.reload(threadId,
-          () => reopening.run("shutdown", () => getPiThreadSupervisor().evictThread(threadId)),
-          open => reopening.run(scope, open));
+        await subscriptions.reload(threadId, async () => {
+          // agent_settled precedes the adapter's prompt-finally operation release.
+          // Retry only that pre-eviction refusal; never retry a shutdown or open.
+          const deadline = Date.now() + 2000;
+          for (;;) {
+            if (!current() || quitting) throw new Error("Reload request expired");
+            let release!: () => void;
+            const ready = new Promise<void>(resolve => { release = resolve; });
+            invalidating = { ready, release };
+            try {
+              await reopening.run("shutdown", () => getPiThreadSupervisor().evictThread(threadId));
+              break;
+            } catch (error) {
+              release();
+              invalidating = undefined;
+              if (!(error instanceof Error) || error.message !== `Cannot evict Pi thread ${threadId}: operation in progress` || Date.now() >= deadline) throw error;
+              await delay(20);
+            }
+          }
+        }, open => reopening.run(scope, open));
         // Pi reports extension failures as diagnostics. Keep the recovered
         // session attached so the user can fix the file and retry.
         if (desktopMenu.resources(threadId) !== resources || resources.resourceLoader.getExtensions().errors.length) {
@@ -291,8 +314,9 @@ async function start(workspace: string, save: (update: Preferences) => void) {
         // report any changed selection, never fire corrective model_select hooks.
         if (previous?.provider && previous.modelId && !(previous.provider === "unknown" && previous.modelId === "unknown")) {
           const current = (await pi.getThread(threadId)).metadata.config;
-          if (current?.provider !== previous.provider || current?.modelId !== previous.modelId
-            || (previous.thinkingLevel !== undefined && current?.thinkingLevel !== previous.thinkingLevel)) {
+          unchanged = current?.provider === previous.provider && current?.modelId === previous.modelId
+            && (previous.thinkingLevel === undefined || current?.thinkingLevel === previous.thinkingLevel);
+          if (!unchanged) {
             if (!quitting && !win.isDestroyed()) await dialog.showMessageBox(win, {
               type: "warning", message: "Thread resources reloaded, but the model selection changed.",
               detail: `Previous: ${previous.provider}/${previous.modelId} (thinking: ${previous.thinkingLevel ?? "unknown"})\n`
@@ -307,8 +331,8 @@ async function start(workspace: string, save: (update: Preferences) => void) {
       }
     });
     reloadFlight = { threadId, promise };
-    refreshMenu();
-    try { await promise; }
+    let succeeded = false;
+    try { await promise; succeeded = true; }
     catch {
       if (!quitting && !win.isDestroyed()) await dialog.showMessageBox(win, {
         type: "error", message: "Could not reload thread resources.",
@@ -316,8 +340,11 @@ async function start(workspace: string, save: (update: Preferences) => void) {
       });
     } finally {
       reloadFlight = undefined;
-      if (!quitting) refreshMenu();
     }
+    if (succeeded && !quitting) {
+      notify({ type: "info", message: "Thread resources reloaded." });
+      if (resume) desktopMenu.reportReload(threadId, unchanged ? "Thread resources reloaded. You can now use the refreshed resources." : "Thread resources reloaded, but the model selection changed. Select a model before continuing.", unchanged);
+    } else if (resume && !quitting) desktopMenu.reportReload(threadId, "Could not reload thread resources.", false);
   };
   // A guest iframe load also emits did-start-loading. Only a new main
   // document invalidates renderer subscriptions and mounted app leases.
@@ -351,7 +378,6 @@ async function start(workspace: string, save: (update: Preferences) => void) {
         app.relaunch({ args: app.isPackaged ? [next] : [app.getAppPath(), next] });
         app.quit();
       }},
-      { label: "Reload Thread Resources", enabled: !reloadFlight && desktopMenu.canReload(), click: reloadSelectedThread },
       { label: "Manage API keys…", click: () => {
         if (!win.isDestroyed()) win.webContents.send("pi:manageApiKeys");
       }},

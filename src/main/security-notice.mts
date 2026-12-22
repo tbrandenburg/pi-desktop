@@ -13,7 +13,7 @@ export async function showSecurityNotice(
     const { response } = await show({
       type: "warning", title: name + " — Agent security",
       message: "The agent in " + name + " may access files outside your workspace.",
-      detail: "Selecting a workspace does not restrict filesystem access. The agent may read or modify files and run commands with your operating-system permissions, depending on your Pi configuration. Configure appropriate tools, permission extensions or isolation in your active Pi profile (normally ~/.pi/agent). Project trust is not a filesystem sandbox.",
+      detail: "Selecting a workspace does not restrict filesystem access. The agent may read or modify files and run commands with your operating-system permissions, depending on your Pi configuration. The agent can request reload of native extensions, which execute with your OS permissions. Configure appropriate tools, permission extensions or isolation in your active Pi profile (normally ~/.pi/agent). Project trust is not a filesystem sandbox.",
       buttons: ["Continue", "Don't show again…", "Pi security guide", "Quit"],
       defaultId: 3, cancelId: 3, noLink: true,
     });

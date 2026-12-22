@@ -322,7 +322,7 @@ try {
     await assistant().filter({ hasText: "Streaming fixture" }).waitFor({ timeout });
     assert.equal(await assistant().filter({ hasText: "Verified markdown" }).count(), 0);
     assert.equal(await app.evaluate(({ Menu }) => Menu.getApplicationMenu().items.find(item => item.label === "File")
-      .submenu.items.find(item => item.label === "Reload Thread Resources")?.enabled), false, "Reload must be disabled while the provider is streaming");
+      .submenu.items.some(item => item.label === "Reload Thread Resources")), false, "There must be no native reload menu item");
     await screenshot("02-streaming");
     fixture.release();
     await answer("Verified markdown");
@@ -333,9 +333,9 @@ try {
     await noErrors();
     // A rejected composer command must leave the app usable without a provider call.
     const beforeCommand = fixture.requests.length;
-    await composer().fill("/reload");
+    await composer().fill("/quit");
     await page.getByRole("button", { name: "Send message", exact: true }).click();
-    const notice = page.getByRole("alert").filter({ hasText: "Use File → Reload Thread Resources to reload agent resources." })
+    const notice = page.getByRole("alert").filter({ hasText: "Close pi-desktop to exit." })
       .filter({ has: page.getByRole("button", { name: "Dismiss", exact: true }) });
     await notice.waitFor({ timeout });
     await stop().waitFor({ state: "hidden", timeout });
@@ -570,50 +570,59 @@ try {
       'pi.events.emit("pi-desktop:widget", { id: "reload-proof", location: "header", lines: ["Reload ' + version + '"] });' +
       'pi.events.emit("pi-desktop:app", { id: "reload-app", title: "Reloaded app", location: "sidebar", html: "<h1>Native app ' + version + '</h1>" });' +
       '}); }');
-    const reloadEnabled = () => app.evaluate(({ Menu }) => Menu.getApplicationMenu().items.find(item => item.label === "File")
-      .submenu.items.find(item => item.label === "Reload Thread Resources")?.enabled === true);
-    const waitReloadEnabled = async () => {
-      const deadline = Date.now() + timeout;
-      while (!(await reloadEnabled())) {
-        assert(Date.now() < deadline, "Reload menu did not return to idle");
-        await new Promise(resolve => setTimeout(resolve, 50));
-      }
-    };
-    const reloadResources = async () => {
-      await waitReloadEnabled();
-      return app.evaluate(async ({ Menu, BrowserWindow, dialog }, deadlineMs) => {
-        const getItem = () => Menu.getApplicationMenu().items.find(item => item.label === "File").submenu.items.find(item => item.label === "Reload Thread Resources");
-        const item = getItem();
-        if (!item?.enabled) throw new Error("Missing enabled native resource reload action");
-        // Capture the real warning for a changed model without blocking CI on
-        // its modal. Reload errors must still fail; don't dismiss other dialogs.
+    const expectNoReloadMenu = () => app.evaluate(({ Menu }) => {
+      if (Menu.getApplicationMenu().items.find(item => item.label === "File").submenu.items
+        .some(item => item.label === "Reload Thread Resources")) throw new Error("Unexpected native reload menu item");
+    });
+    const observeReload = async (trigger) => {
+      // Observe real native confirmation/notifications, without opening modal
+      // dialogs or sending OS notifications from the isolated CI desktop.
+      await app.evaluate(({ dialog, Notification }) => {
         const showMessageBox = dialog.showMessageBox;
-        let failure;
-        const warnings = [];
+        const show = Notification.prototype.show;
+        const isSupported = Notification.isSupported;
+        const state = { completed: false, warnings: [], failure: undefined };
+        globalThis.reloadObservation = { state, restore: () => {
+          dialog.showMessageBox = showMessageBox;
+          Notification.prototype.show = show;
+          Notification.isSupported = isSupported;
+          delete globalThis.reloadObservation;
+        } };
+        Notification.isSupported = () => true;
+        Notification.prototype.show = function () {
+          if (this.body === "Thread resources reloaded.") state.completed = true;
+          else show.call(this);
+        };
         dialog.showMessageBox = async (...args) => {
           const options = args.at(-1);
           if (options.type === "warning" && options.message === "Thread resources reloaded, but the model selection changed.") {
-            warnings.push({ type: options.type, message: options.message, detail: options.detail });
+            state.warnings.push({ type: options.type, message: options.message, detail: options.detail });
             return { response: 0, checkboxChecked: false };
           }
           if (options.type !== "error" || options.message !== "Could not reload thread resources.") return showMessageBox.apply(dialog, args);
-          failure = new Error(`${options.message}: ${options.detail ?? ""}`);
+          state.failure = `${options.message}: ${options.detail ?? ""}`;
           return { response: 0, checkboxChecked: false };
         };
-        try {
-          // Electron's MenuItem click wrapper does not return the async handler's promise.
-          item.click(item, BrowserWindow.getFocusedWindow(), {});
+      });
+      try {
+        await trigger();
+        return await app.evaluate(async (_, deadlineMs) => {
+          const { state } = globalThis.reloadObservation;
           const deadline = Date.now() + deadlineMs;
-          while (!getItem()?.enabled && !failure) {
-            if (Date.now() >= deadline) throw new Error("Reload menu did not return to idle");
+          while (!state.completed && !state.failure) {
+            if (Date.now() >= deadline) throw new Error("No native resource reload completion notification");
             await new Promise(resolve => setTimeout(resolve, 50));
           }
-          if (failure) throw failure;
-          return warnings;
-        }
-        finally { dialog.showMessageBox = showMessageBox; }
-      }, timeout);
+          if (state.failure) throw Error(state.failure);
+          return state.warnings;
+        }, timeout);
+      } finally {
+        await app.evaluate(() => globalThis.reloadObservation.restore());
+      }
     };
+    await expectNoReloadMenu();
+    const reloadResources = () => observeReload(() => page.evaluate(id =>
+      window.pi.client.sendMessage(id, { content: "/reload" }), thread.id));
     const expectSelectionWarning = (warnings, previous, current) => {
       assert.deepEqual(warnings, [{
         type: "warning",
@@ -636,7 +645,6 @@ Check the model picker before continuing.`,
     const reloadApp = page.locator('[data-native-app-id="reload-app"]');
     const reloadGuest = reloadApp.frameLocator('[data-slot="native-app-frame"]');
     await reloadGuest.getByText("Native app first", { exact: true }).waitFor({ timeout });
-    await waitReloadEnabled();
     assert.equal(await composer().inputValue(), "Unsent draft survives resource reload");
     await composer().fill("");
     const refreshed = await page.evaluate(id => window.pi.client.getThread(id), thread.id);
@@ -696,7 +704,6 @@ Check the model picker before continuing.`,
     assert.equal(await page.getByRole("button", { name: "Reload proof first", exact: true }).count(), 0);
     await page.getByText("Reload second", { exact: true }).waitFor({ timeout });
     await reloadGuest.getByText("Native app second", { exact: true }).waitFor({ timeout });
-    await waitReloadEnabled();
     await page.getByRole("button", { name: "Reload proof second", exact: true }).click();
     await page.waitForFunction(async id => (await window.pi.client.getThread(id)).metadata.title === "Reload proof second executed", thread.id);
     await page.evaluate(async id => {
@@ -720,7 +727,6 @@ Check the model picker before continuing.`,
     await page.getByRole("button", { name: "Reload proof second", exact: true }).waitFor({ state: "hidden", timeout });
     await page.getByText("Reload second", { exact: true }).waitFor({ state: "hidden", timeout });
     await reloadApp.waitFor({ state: "detached", timeout });
-    await waitReloadEnabled();
     const afterRemoval = await page.evaluate(id => window.pi.client.getThread(id), thread.id);
     assert.equal(afterRemoval.metadata.id, thread.id);
     assert.equal(JSON.stringify(afterRemoval.messages), JSON.stringify(prior.messages));
@@ -770,6 +776,52 @@ Check the model picker before continuing.`,
     await assistant().filter({ hasText: "Resumed fixture verified." }).nth(1).waitFor({ timeout });
     await answer("Resumed fixture verified.");
     assert.equal(fixture.requests.at(-1).model, extensionModel);
+    // Actual LLM-controlled reload: an extension file remains dormant until
+    // the model requests reload, and the fresh session can execute its tool.
+    await selectModel();
+    const beforeModelReload = await page.evaluate(id => window.pi.client.getThread(id), thread.id);
+    const modelDraft = "Independent draft during model-triggered reload";
+    await composer().fill(modelDraft);
+    await writeReloadFixture("model");
+    // Add a new tool, not just a command, to demonstrate that fresh tool
+    // declarations reach the model after re-opening the session.
+    const modelSource = await readFile(reloadFile, "utf8");
+    await writeFile(reloadFile, modelSource.replace("export default function(pi) {", `export default function(pi) {
+      pi.registerTool({ name: "reload_fixture_fresh", label: "Reloaded tool", description: "Return proof of the reloaded extension.",
+        parameters: { type: "object", properties: {} }, async execute() {
+          return { content: [{ type: "text", text: "fresh-reload-tool-ok" }], details: {} };
+        } });`));
+    const beforeModelCalls = fixture.requests.length;
+    assert.equal(await page.getByRole("button", { name: "Reload proof model", exact: true }).count(), 0);
+    const modelWarnings = await observeReload(async () => {
+      await page.evaluate(id => window.pi.client.sendMessage(id, { content: "E2E_RELOAD_REQUEST" }), thread.id);
+      const deadline = Date.now() + timeout;
+      while (!fixture.requests.slice(beforeModelCalls).some(request => request.messages.at(-1)?.tool_call_id?.startsWith("reload-resources-"))) {
+        assert(Date.now() < deadline, "Provider did not observe the queued reload tool result");
+        await new Promise(resolve => setTimeout(resolve, 50));
+      }
+      // The provider is held before the terminal response: executing reload
+      // now would dispose a session that is still in its actual run.
+      await stop().waitFor({ state: "visible", timeout });
+      assert.equal(await page.getByRole("button", { name: "Reload proof model", exact: true }).count(), 0,
+        "The queued model reload must wait for the active run to finish");
+      assert.equal(await app.evaluate(() => globalThis.reloadObservation.state.completed), false);
+      fixture.releaseReload();
+    });
+    assert.deepEqual(modelWarnings, []);
+    await page.getByRole("button", { name: "Reload proof model", exact: true }).waitFor({ timeout });
+    await page.getByText("Reload model", { exact: true }).waitFor({ timeout });
+    await reloadGuest.getByText("Native app model", { exact: true }).waitFor({ timeout });
+    const afterModelReload = await page.evaluate(id => window.pi.client.getThread(id), thread.id);
+    assert.equal(afterModelReload.metadata.id, thread.id);
+    assert.deepEqual(afterModelReload.metadata.config, beforeModelReload.metadata.config);
+    assert.equal(JSON.stringify(afterModelReload.messages.slice(0, beforeModelReload.messages.length)), JSON.stringify(beforeModelReload.messages), "Existing history must survive model-triggered reload");
+    assert.equal(await composer().inputValue(), modelDraft);
+    await assistant().filter({ hasText: "Fresh reloaded tool verified." }).last().waitFor({ timeout });
+    await stop().waitFor({ state: "hidden", timeout });
+    assert(fixture.requests.slice(beforeModelCalls).some(request => request.tools.some(t => t.function?.name === "reload_fixture_fresh")), "Continuation must see the newly registered tool");
+    assert.equal(fixture.requests.slice(beforeModelCalls).filter(request => request.messages.at(-1)?.tool_call_id?.startsWith("reload-resources-")).length, 1, "A single model request must not reload repeatedly");
+    console.log("MODEL_RELOAD_E2E_OK deferred until idle, preserved existing thread, draft and selection, continued with freshly registered tool");
     console.log("RELOAD_E2E_OK trusted project resources, edit/remove, model preservation and fallback warning, explicit model recovery, preserved thread, second live session, continued chat");
   }
   await close();
