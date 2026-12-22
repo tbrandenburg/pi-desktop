@@ -62,7 +62,7 @@ export function createThreadSubscriptions(pi: Pick<PiClient, "subscribe">, deliv
       cancelOpen?.();
       for (const key of records.keys()) unsubscribe(key);
     },
-    reload: async (threadId: string, evict: () => Promise<void>, evicted: () => void,
+    reload: async (threadId: string, evict: () => Promise<void>,
       withReopen = (open: () => Promise<void>) => open()) => {
       const started = generation;
       const suspended = [...records].filter(([, record]) => record.threadId === threadId && record.stop);
@@ -74,7 +74,6 @@ export function createThreadSubscriptions(pi: Pick<PiClient, "subscribe">, deliv
       for (const [, record] of suspended) detach(record);
       try { await evict(); }
       catch (error) { resume(); throw error; }
-      evicted();
       try {
         if (generation !== started) throw new Error("Renderer disconnected during resource reload");
         await withReopen(() => reopen(threadId));

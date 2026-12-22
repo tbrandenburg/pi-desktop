@@ -44,6 +44,7 @@ let frameNavigation: (details: { frame?: { url: string }; initiator?: { url: str
 let permissionRequest: (...args: unknown[]) => void;
 let permissionCheck: () => boolean;
 let menuTemplate: unknown;
+let serveApp: (request: { url: string }) => Response;
 const entry = fileURLToPath(new URL("../../dist-renderer/index.html", import.meta.url));
 const call = (name: string, ...args: unknown[]) => shell.handlers.get("pi:" + name)!({ sender: shell.contents, senderFrame: shell.frame }, ...args);
 beforeAll(async () => {
@@ -185,6 +186,7 @@ beforeAll(async () => {
   permissionRequest = shell.contents.session.setPermissionRequestHandler.mock.calls[0]![0];
   permissionCheck = shell.contents.session.setPermissionCheckHandler.mock.calls[0]![0];
   menuTemplate = shell.menu.buildFromTemplate.mock.calls[0]![0];
+  serveApp = shell.protocol.handle.mock.calls[0]![1];
 });
 afterAll(async () => {
   process.argv = originalArgv;
@@ -598,8 +600,13 @@ it("preserves app leases on subframe and same-document navigation; revokes them 
   startNavigation({ isMainFrame: true, isSameDocument: false });
   await expect(call("callNativeAppTool", { ...request, url: finalFrame.url })).rejects.toThrow("Tool not available");
   expect((call("setMenuThread", threadId) as import("../shared/desktop-actions.js").DesktopActions).apps).toEqual(snapshot.apps);
-  call("setMenuThread", null);
+  // Normal deletion now relies on native shutdown alone, including frame revocation.
+  const deletedFrame = await call("openNativeApp", { threadId, version: snapshot.apps[0]!.version }) as { url: string };
+  expect(serveApp(deletedFrame).status).toBe(200);
   await call("deleteThread", threadId);
+  expect(serveApp(deletedFrame).status).toBe(404);
+  expect((call("setMenuThread", threadId) as import("../shared/desktop-actions.js").DesktopActions).apps).toEqual([]);
+  call("setMenuThread", null);
 });
 
 it("isolates contributed themes to the selected live Pi session and clears them on removal", async () => {
@@ -666,6 +673,26 @@ it("reloads a saved selected thread without loading newly added untrusted projec
     }`);
     expect(actions().items.some(i => i.command === "trusted-reload")).toBe(false);
     expect(findReload().enabled).toBe(true);
+    // A real upstream listener that is not owned by desktop IPC prevents eviction.
+    // The existing contribution and lease must survive that refused operation.
+    const { getPiThreadSupervisor } = await import("@assistant-ui/react-pi/node");
+    let stop: (() => void) | undefined;
+    try {
+      await new Promise<void>(resolve => {
+        stop = getPiThreadSupervisor().subscribe(threadId, event => {
+          if (event.type === "snapshot") resolve();
+        });
+      });
+      await findReload().click!();
+      expect(shell.dialog.showMessageBox).toHaveBeenCalledExactlyOnceWith(expect.anything(), expect.objectContaining({
+        type: "error", message: "Could not reload thread resources.",
+      }));
+      expect(actions().apps).toEqual([app]);
+      expect(actions().items.some(i => i.command === "trusted-reload")).toBe(false);
+      expect(await call("callNativeAppTool", { threadId, url: lease.url, name: "refresh", args: "{}" }))
+        .toEqual({ content: [{ type: "text", text: "Ready" }] });
+    } finally { stop?.(); }
+    shell.dialog.showMessageBox.mockClear();
     await findReload().click!();
     await vi.waitFor(() => expect(actions().items.some(i => i.command === "trusted-reload")).toBe(true));
     expect(actions().items.some(i => i.command === "untrusted-reload")).toBe(false);

@@ -47,9 +47,8 @@ it("does not retain resources or contributions from a deleted thread whose cold 
         await pending.starting;
         expect(Boolean(menu.resources(id))).toBe(pending === after);
         await client.deleteThread(id);
-        // Abort invalidates a registered holder even before the desktop's delete cleanup.
+        // The native cold-open abort invalidates a registered holder without a desktop delete fallback.
         expect(Boolean(menu.resources(id))).toBe(false);
-        menu.remove(id);
         pending.release();
         await cancelled;
         expect((await client.listThreads()).some(thread => thread.id === id)).toBe(false);

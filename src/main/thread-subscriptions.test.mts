@@ -26,10 +26,9 @@ it("refreshes only the selected thread, ignores detached events and resumes with
     expect(calls[0]!.stop).toHaveBeenCalledOnce();
     expect(calls[1]!.stop).not.toHaveBeenCalled();
   });
-  const evicted = vi.fn();
-  const reload = subscriptions.reload("a", evict, evicted);
+  const reload = subscriptions.reload("a", evict);
   await vi.waitFor(() => expect(calls).toHaveLength(3));
-  expect(evicted).toHaveBeenCalledOnce();
+  expect(evict).toHaveBeenCalledOnce();
   calls[0]!.listener(snapshot("a", 900));
   calls[1]!.listener(snapshot("b", 20));
   expect(deliver.mock.calls).toEqual([["two", snapshot("b", 20)]]);
@@ -48,9 +47,7 @@ it("refreshes only the selected thread, ignores detached events and resumes with
 it("restores the original subscription when the supervisor refuses eviction", async () => {
   const { calls, deliver, subscriptions, connect } = harness();
   await connect("one", "a");
-  const evicted = vi.fn();
-  await expect(subscriptions.reload("a", async () => { throw new Error("session is in use"); }, evicted)).rejects.toThrow("session is in use");
-  expect(evicted).not.toHaveBeenCalled();
+  await expect(subscriptions.reload("a", async () => { throw new Error("session is in use"); })).rejects.toThrow("session is in use");
   expect(calls[0]!.stop).toHaveBeenCalledOnce();
   expect(calls).toHaveLength(2);
   calls[1]!.listener(snapshot("a", 9));
@@ -61,7 +58,7 @@ it("restores the original subscription when the supervisor refuses eviction", as
 it("reports a failed cold open as terminal without silently retrying", async () => {
   const { calls, deliver, subscriptions, connect } = harness();
   await connect("one", "a");
-  const reload = subscriptions.reload("a", async () => {}, () => {});
+  const reload = subscriptions.reload("a", async () => {});
   const failed = expect(reload).rejects.toThrow("Could not reopen Pi thread");
   await vi.waitFor(() => expect(calls).toHaveLength(2));
   calls[1]!.listener({ type: "error", threadId: "a", seq: 0, error: "fixture failure" });
@@ -79,7 +76,7 @@ it("does not restore disconnected renderer keys or reopen after an interrupted e
   await connect("one", "a");
   let finish!: () => void;
   const eviction = new Promise<void>(resolve => { finish = resolve; });
-  const reload = subscriptions.reload("a", () => eviction, () => {});
+  const reload = subscriptions.reload("a", () => eviction);
   const failed = expect(reload).rejects.toThrow("Renderer disconnected");
   subscriptions.clear();
   finish();
@@ -91,7 +88,7 @@ it("does not restore disconnected renderer keys or reopen after an interrupted e
 it("cancels the temporary open and does not restore keys after renderer loss", async () => {
   const { calls, deliver, subscriptions, connect } = harness();
   await connect("one", "a");
-  const reload = subscriptions.reload("a", async () => {}, () => {});
+  const reload = subscriptions.reload("a", async () => {});
   const failed = expect(reload).rejects.toThrow("Renderer disconnected");
   await vi.waitFor(() => expect(calls).toHaveLength(2));
   subscriptions.clear();

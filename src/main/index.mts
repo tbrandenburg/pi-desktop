@@ -169,11 +169,6 @@ async function start(workspace: string, save: (update: Preferences) => void) {
   };
   const id = z.string().min(1);
   const { handlers, guard, reload, cancelAll, executeMenuCommand } = createWorkspaceHandlers(pi, workspace);
-  const deleteThread = handlers.deleteThread;
-  handlers.deleteThread = async threadId => {
-    await deleteThread(threadId);
-    desktopMenu.remove(threadId);
-  };
   // Explicit PiClient method allowlist, not a general-purpose invoke bridge.
   for (const [name, handler] of Object.entries(handlers)) {
     ipcMain.handle("pi:" + name, (event, ...args: unknown[]) => {
@@ -279,7 +274,7 @@ async function start(workspace: string, save: (update: Preferences) => void) {
       try {
         await subscriptions.reload(threadId,
           () => reopening.run("shutdown", () => getPiThreadSupervisor().evictThread(threadId)),
-          () => desktopMenu.remove(threadId), open => reopening.run(scope, open));
+          open => reopening.run(scope, open));
         // Pi reports extension failures as diagnostics. Keep the recovered
         // session attached so the user can fix the file and retry.
         if (desktopMenu.resources(threadId) !== resources || resources.resourceLoader.getExtensions().errors.length) {

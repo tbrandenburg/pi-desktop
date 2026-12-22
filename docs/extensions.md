@@ -146,7 +146,14 @@ limitation affecting extension-defined models during native SDK startup.
 
 The pinned adapter includes the native shutdown fix in [assistant-ui #11513](https://github.com/assistant-ui/assistant-ui/pull/11513).
 The strict Pi model-restoration regression remains tracked until the upstream
-fix is published.
+fix is published. With the pinned adapter, blocking interactive prompts
+(e.g. `ctx.ui.confirm`) in `session_start` or `resources_discover` cannot be
+answered during a cold open, including reload: the adapter attaches
+subscribers after startup completes. An extension that waits for such a
+prompt can stall indefinitely without an explicit timeout or abort signal.
+Avoid blocking prompts in startup hooks; ask from a command or tool after
+startup instead. The desktop does not auto-approve requests or implement an
+alternate approval channel.
 
 Session-scoped contributions (including native app leases, themes and Live UI)
 are cleared during eviction. Extensions can publish fresh contributions on
