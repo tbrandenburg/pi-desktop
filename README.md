@@ -255,12 +255,6 @@ npm run dev
 This builds and launches the actual Electron app. There is no dev web server
 or browser bridge.
 
-On Linux, Electron can use a namespace sandbox or a SUID `chrome-sandbox`
-helper. `npm run dev` warns if the helper is missing or lacks root ownership
-and mode `4755`, and rejects unexpected helper file types before building.
-If launch fails, follow your distribution's sandbox setup guidance. Only
-configure a trusted helper. The developer launcher keeps Chromium's sandbox enabled.
-
 > Prefer `make`? `make install && make run` does the same thing.
 
 ## Configuration
