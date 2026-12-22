@@ -1,10 +1,10 @@
 {
   "upstream": {
     "repository": "assistant-ui/assistant-ui",
-    "commit": "bd2aab52f6fb94052dc5b13fe475c3d710fceee3",
-    "packageCommit": "f9d86c5ea393be3aeb6c2a816c4b79795e519b4c",
-    "packageTag": "@assistant-ui/react-pi@0.0.38",
-    "reactTag": "@assistant-ui/react@0.15.43"
+    "commit": "239b840e6f2360eaec4ee46efd7c92ce5f146319",
+    "packageCommit": "239b840e6f2360eaec4ee46efd7c92ce5f146319",
+    "packageTag": "@assistant-ui/react-pi@0.0.39",
+    "reactTag": "@assistant-ui/react@0.15.45"
   },
   "files": [
     {
@@ -100,19 +100,19 @@
     {
       "path": "src/renderer/upstream/components/assistant-ui/elements/thread-list.aui.tsx",
       "upstreamPath": "packages/ui/src/components/react/assistant-ui/elements/thread-list.aui.tsx",
-      "upstreamBlob": "332a85d3da8c3d17f81fa6fc44d66d19748abf6a",
+      "upstreamBlob": "d6e0277ecf6ae6295000384627a088008e415b8e",
       "approvedPatches": []
     },
     {
       "path": "src/renderer/upstream/components/assistant-ui/elements/thread.aui.tsx",
       "upstreamPath": "packages/ui/src/components/react/assistant-ui/elements/thread.aui.tsx",
-      "upstreamBlob": "053789a41492f8fa6513a5f0b42d90023e834c33",
+      "upstreamBlob": "24df040167d16f0ad3ddc5a52d68bff068550703",
       "approvedPatches": []
     },
     {
       "path": "src/renderer/upstream/components/assistant-ui/elements/tool-fallback.aui.tsx",
       "upstreamPath": "packages/ui/src/components/react/assistant-ui/elements/tool-fallback.aui.tsx",
-      "upstreamBlob": "1cd12fce0364dbef55774be2a268244367448ba5",
+      "upstreamBlob": "2b643290a4faf48b136ed38ec1c5575adc3b4d6f",
       "approvedPatches": []
     },
     {

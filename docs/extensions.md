@@ -144,10 +144,9 @@ would run native `model_select` hooks and could require interactive approval.
 [Pi #8810](https://github.com/earendil-works/pi/issues/8810) is a known
 limitation affecting extension-defined models during native SDK startup.
 
-Release still requires the native shutdown fix in [assistant-ui #11513](https://github.com/assistant-ui/assistant-ui/pull/11513),
-not yet included in the pinned adapter, and packaged acceptance of both normal
-and best-effort reload. The strict Pi model-restoration regression remains tracked
-until the upstream fix is published.
+The pinned adapter includes the native shutdown fix in [assistant-ui #11513](https://github.com/assistant-ui/assistant-ui/pull/11513).
+The strict Pi model-restoration regression remains tracked until the upstream
+fix is published.
 
 Session-scoped contributions (including native app leases, themes and Live UI)
 are cleared during eviction. Extensions can publish fresh contributions on

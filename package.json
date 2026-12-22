@@ -45,16 +45,16 @@
     "standardwebhooks": {
       "@stablelib/ed25519": "2.1.0"
     },
-    "@assistant-ui/core": "0.3.43",
+    "@assistant-ui/core": "0.3.44",
     "@assistant-ui/store": "0.3.26",
     "@assistant-ui/tap": "0.9.29",
-    "assistant-stream": "0.3.62"
+    "assistant-stream": "0.3.64"
   },
   "dependencies": {
-    "@assistant-ui/core": "0.3.43",
-    "@assistant-ui/react": "0.15.43",
+    "@assistant-ui/core": "0.3.44",
+    "@assistant-ui/react": "0.15.45",
     "@assistant-ui/react-markdown": "0.14.27",
-    "@assistant-ui/react-pi": "0.0.38",
+    "@assistant-ui/react-pi": "0.0.39",
     "@assistant-ui/store": "0.3.26",
     "@assistant-ui/tap": "0.9.29",
     "@base-ui/react": "^1.9.0",
@@ -63,7 +63,7 @@
     "@earendil-works/pi-coding-agent": "1.10.0",
     "@modelcontextprotocol/core": "2.5.0",
     "@modelcontextprotocol/ext-apps": "2.1.0",
-    "assistant-stream": "0.3.62",
+    "assistant-stream": "0.3.64",
     "class-variance-authority": "^0.7.1",
     "cmdk": "^1.1.1",
     "cn": "^0.5.2",
