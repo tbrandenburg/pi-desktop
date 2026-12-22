@@ -21,25 +21,27 @@ describe("Linux sandbox preflight", () => {
   });
 
   it.each([[1000, 0o104755], [0, 0o100755]])(
-    "warns without blocking namespace sandbox use (uid %i, mode %i)",
+    "stops before build when helper ownership or mode is invalid (uid %i, mode %i)",
     (uid, mode) => {
-      const warn = vi.fn();
-      expect(checkSandbox("linux", helper, file(uid, mode), warn)).toBe(0);
-      expect(warn).toHaveBeenCalledOnce();
+      const error = vi.fn();
+      expect(checkSandbox("linux", helper, file(uid, mode), error)).toBe(1);
+      expect(error).toHaveBeenCalledOnce();
+      expect(error.mock.calls[0][0]).toContain("stopped before the build");
     },
   );
 
-  it("warns when the helper is missing", () => {
-    const warn = vi.fn();
+  it("stops before build when the helper is missing", () => {
+    const error = vi.fn();
     const missing = () => { throw Object.assign(new Error(), { code: "ENOENT" }); };
-    expect(checkSandbox("linux", helper, missing, warn)).toBe(0);
-    expect(warn).toHaveBeenCalledOnce();
+    expect(checkSandbox("linux", helper, missing, error)).toBe(1);
+    expect(error).toHaveBeenCalledOnce();
+    expect(error.mock.calls[0][0]).toContain("npm ci");
   });
 
   it("rejects symlinks and other non-regular files", () => {
-    const warn = vi.fn();
-    expect(checkSandbox("linux", helper, file(0, 0o104755, false), warn)).toBe(1);
-    expect(warn).toHaveBeenCalledOnce();
+    const error = vi.fn();
+    expect(checkSandbox("linux", helper, file(0, 0o104755, false), error)).toBe(1);
+    expect(error).toHaveBeenCalledOnce();
   });
 
   it("propagates unexpected filesystem errors", () => {

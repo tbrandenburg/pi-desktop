@@ -255,6 +255,11 @@ npm run dev
 This builds and launches the actual Electron app. There is no dev web server
 or browser bridge.
 
+On Linux, `npm run dev` checks Electron's sandbox helper before building and
+stops if it is missing or not configured for the setuid sandbox. Do not set
+the setuid bit on the helper inside user-writable `node_modules`; use a
+distribution-supported sandbox setup or a protected, trusted Electron install.
+
 > Prefer `make`? `make install && make run` does the same thing.
 
 ## Configuration
