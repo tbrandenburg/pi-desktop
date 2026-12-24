@@ -1,10 +1,10 @@
 {
   "upstream": {
     "repository": "assistant-ui/assistant-ui",
-    "commit": "299048c4b20097f433e0e326d273bca9591ebe83",
-    "packageCommit": "299048c4b20097f433e0e326d273bca9591ebe83",
-    "packageTag": "@assistant-ui/react-pi@0.0.40",
-    "reactTag": "@assistant-ui/react@0.15.46"
+    "commit": "de4584cd326dca5c022242d576d6ef37cf5aafa9",
+    "packageCommit": "de4584cd326dca5c022242d576d6ef37cf5aafa9",
+    "packageTag": "@assistant-ui/react-pi@0.0.41",
+    "reactTag": "@assistant-ui/react@0.16.0"
   },
   "files": [
     {
