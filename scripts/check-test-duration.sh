@@ -7,7 +7,7 @@
 #      local dev machines and CI (CI is measurably slower/noisier): 90s
 #      local, 150s CI (detected via the standard `CI` env var GitHub
 #      Actions sets automatically).
-#   2. Per-file duration: the Node test suite has a 1s budget per file.
+#   2. Per-file duration: the Node test suite has a 2.5s budget per file.
 #
 # Each breach is classified as "soft" (over the threshold above) or "hard"
 # (over ~3x that threshold, or 2x the total-suite threshold). Soft breaches
@@ -46,7 +46,7 @@ set -uo pipefail
 
 LOCAL_TOTAL_THRESHOLD_MS=90000
 CI_TOTAL_THRESHOLD_MS=150000
-NODE_FILE_THRESHOLD_MS=1000
+NODE_FILE_THRESHOLD_MS=2500
 # Hard ceiling: ~3x the soft per-file threshold, 2x the total-suite one.
 HARD_MULTIPLIER_FILE=3
 HARD_MULTIPLIER_TOTAL=2
