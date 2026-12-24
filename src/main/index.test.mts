@@ -9,7 +9,7 @@ const shell = vi.hoisted(() => {
   const handlers = new Map<string, (...args: unknown[]) => unknown>();
   const frame = { url: "" };
   const contents = {
-    mainFrame: frame, send: vi.fn(), on: vi.fn(), setWindowOpenHandler: vi.fn(),
+    mainFrame: frame, send: vi.fn(), isDestroyed: vi.fn(() => false), on: vi.fn(), setWindowOpenHandler: vi.fn(),
     session: { setPermissionRequestHandler: vi.fn(), setPermissionCheckHandler: vi.fn() },
   };
   const win = { webContents: contents, once: vi.fn(), show: vi.fn(), loadFile: vi.fn(async (_path: string) => {}), isDestroyed: () => false };
@@ -346,6 +346,21 @@ it("contributes only registered commands to the selected real session", async ()
   call("setMenuThread", null);
   expect(menu()).toBeUndefined();
   await call("deleteThread", a);
+});
+
+it("does not send actions to destroyed webContents during subscription teardown", () => {
+  const thread = "shutdown-regression";
+  shell.contents.isDestroyed.mockReturnValue(false);
+  call("setMenuThread", thread);
+  expect(shell.contents.send).toHaveBeenLastCalledWith("pi:desktopActions", expect.objectContaining({}));
+  shell.contents.send.mockClear();
+  shell.contents.isDestroyed.mockReturnValue(true);
+  expect(() => call("setMenuThread", null)).not.toThrow();
+  expect(shell.contents.send).not.toHaveBeenCalled();
+  shell.contents.isDestroyed.mockReturnValue(false);
+  call("setMenuThread", thread);
+  expect(shell.contents.send).toHaveBeenLastCalledWith("pi:desktopActions", expect.objectContaining({}));
+  call("setMenuThread", null);
 });
 
 it("publishes only selected session actions and guards renderer invocations", async () => {
