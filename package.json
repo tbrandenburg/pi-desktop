@@ -53,9 +53,9 @@
   },
   "dependencies": {
     "@assistant-ui/core": "0.3.44",
-    "@assistant-ui/react": "0.15.45",
+    "@assistant-ui/react": "0.15.46",
     "@assistant-ui/react-markdown": "0.14.29",
-    "@assistant-ui/react-pi": "0.0.39",
+    "@assistant-ui/react-pi": "0.0.40",
     "@assistant-ui/store": "0.3.26",
     "@assistant-ui/tap": "0.9.29",
     "@base-ui/react": "^1.10.0",

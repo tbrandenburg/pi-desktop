@@ -1,10 +1,10 @@
 {
   "upstream": {
     "repository": "assistant-ui/assistant-ui",
-    "commit": "239b840e6f2360eaec4ee46efd7c92ce5f146319",
-    "packageCommit": "239b840e6f2360eaec4ee46efd7c92ce5f146319",
-    "packageTag": "@assistant-ui/react-pi@0.0.39",
-    "reactTag": "@assistant-ui/react@0.15.45"
+    "commit": "299048c4b20097f433e0e326d273bca9591ebe83",
+    "packageCommit": "299048c4b20097f433e0e326d273bca9591ebe83",
+    "packageTag": "@assistant-ui/react-pi@0.0.40",
+    "reactTag": "@assistant-ui/react@0.15.46"
   },
   "files": [
     {
@@ -112,7 +112,7 @@
     {
       "path": "src/renderer/upstream/components/assistant-ui/elements/tool-fallback.aui.tsx",
       "upstreamPath": "packages/ui/src/components/react/assistant-ui/elements/tool-fallback.aui.tsx",
-      "upstreamBlob": "2b643290a4faf48b136ed38ec1c5575adc3b4d6f",
+      "upstreamBlob": "ba2fcec9603e7e06da0e08b78327dbbff7ca7e80",
       "approvedPatches": []
     },
     {
