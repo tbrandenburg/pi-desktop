@@ -19,10 +19,6 @@ updates:
         update-types:
           - "major"
     ignore:
-      # oxlint >=1.95 crashes with SIGILL on x86-64 CPUs without BMI2/AVX2
-      # (oxc-project/oxc#30164, fix in #30165). Drop once a fixed release ships.
-      - dependency-name: "oxlint"
-        versions: [">=1.95.0"]
       # @earendil-works/pi-ai, pi-agent-core and pi-coding-agent are released
       # in lockstep upstream (pi-coding-agent@X.Y.Z depends on pi-ai@^X.Y.Z and
       # pi-agent-core@^X.Y.Z). Dependabot has no notion of that constraint, so a
