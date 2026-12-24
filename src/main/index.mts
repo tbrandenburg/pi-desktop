@@ -150,7 +150,7 @@ async function start(workspace: string, save: (update: Preferences) => void) {
     },
   });
   refreshActions = () => {
-    if (!win.isDestroyed()) win.webContents.send("pi:desktopActions", desktopMenu.actions());
+    if (!win.isDestroyed() && !win.webContents.isDestroyed()) win.webContents.send("pi:desktopActions", desktopMenu.actions());
   };
   win.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
   win.webContents.on("will-navigate", (event) => event.preventDefault());
@@ -250,7 +250,7 @@ async function start(workspace: string, save: (update: Preferences) => void) {
 
   const subscriptions = createThreadSubscriptions(pi, (key, value) => {
     if (value.type === "compaction_start" || value.type === "compaction_end") desktopMenu.refresh(value.threadId);
-    if (!win.isDestroyed()) win.webContents.send("pi:event", key, value);
+    if (!win.isDestroyed() && !win.webContents.isDestroyed()) win.webContents.send("pi:event", key, value);
   });
   let reloadFlight: { threadId: string; promise: Promise<void> } | undefined;
   let quitting = false;
