@@ -8,6 +8,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import { createRequire } from "node:module";
 import { _electron as electron } from "playwright";
 import { startFixture } from "./provider-fixture.mjs";
+import { verifyGuestNetwork } from "./native-app-network.mjs";
 const { listPackage } = createRequire(import.meta.url)("@electron/asar");
 const root = await mkdtemp(join(tmpdir(), "pi-desktop-native-app-"));
 const sdk = process.argv.includes("--sdk");
@@ -28,7 +29,7 @@ const iframe = () => page.locator('[data-slot="native-app-frame"]');
 const guest = () => page.frameLocator('[data-slot="native-app-frame"]');
 const fetchDocument = url => app.evaluate(async ({net},url)=>{
   const response=await net.fetch(url);
-  return {status:response.status,csp:response.headers.get("content-security-policy")};
+  return {status:response.status,csp:response.headers.get("content-security-policy"),allowlist:response.headers.get("connection-allowlist")};
 },url);
 const released = async url => {
   const deadline=Date.now()+10000;
@@ -111,6 +112,11 @@ try {
   assert.equal(document.status,200);
   assert.match(document.csp,/sandbox allow-scripts/);
   assert.match(document.csp,/connect-src 'none'/);
+  if (sdk) {
+    const guestFrame = page.frames().find(frame => frame.url() === initialUrl);
+    assert(guestFrame, "SDK guest must be loaded for the network regression");
+    await verifyGuestNetwork(app, guestFrame, document, out);
+  } else assert.equal(document.allowlist,"()");
   await shot("02-sidebar");
   await guest().locator("#range").selectOption("30");
   await guest().locator("#refresh").click();
