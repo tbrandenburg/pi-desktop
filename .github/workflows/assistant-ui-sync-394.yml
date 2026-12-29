@@ -1,0 +1,28 @@
+name: Disposable assistant-ui 0.16.1 lockfile prep
+on:
+  push:
+    branches: [ci/assistant-ui-sync-394]
+permissions:
+  contents: read
+jobs:
+  prepare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+      - run: npm install --package-lock-only --ignore-scripts
+      - run: npm ci
+      - run: make assistant-ui-upstream-check
+      - run: npm run check
+      - run: npm run probe
+      - run: git diff --stat
+      - uses: actions/upload-artifact@v7
+        with:
+          name: pi394-lockfile
+          path: package-lock.json
+          if-no-files-found: error
