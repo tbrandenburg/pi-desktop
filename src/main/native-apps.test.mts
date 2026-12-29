@@ -30,7 +30,11 @@ it("serves bounded opaque documents and rejects stale leases and unauthorized ha
   const app = add(host, state, { ...data, tools: { refresh: () => result } })!;
   const ticket = host.beginOpen(state, app.version);
   const { url } = host.open("one", state, app.version, ticket);
-  expect(await host.frames.serve(url).text()).toBe(data.html);
+  const response = host.frames.serve(url);
+  expect(response.status).toBe(200);
+  expect(await response.text()).toBe(data.html);
+  expect(response.headers.get("Connection-Allowlist")).toBe("()");
+  expect(host.frames.serve("pi-desktop-app://missing/").status).toBe(404);
   expect(host.frames.serve(url).headers.get("content-security-policy")).toContain("sandbox allow-scripts");
   expect(host.frames.serve(url).headers.get("content-security-policy")).toContain("connect-src 'none'");
   await expect(host.call("one", url, state, () => true, "refresh", "{}")).resolves.toEqual(result);

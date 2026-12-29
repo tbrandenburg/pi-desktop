@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { APP_SCHEME } from "../shared/native-apps.js";
 
-// Opaque origin, no network, no nested frames or navigation. Resource-declared CSP domains are ignored.
+// Opaque origin, restrictive resource CSP, no nested frames or navigation. Resource-declared CSP domains are ignored.
 export const FRAME_CSP = "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; media-src data:; font-src data:; connect-src 'none'; frame-src 'none'; base-uri 'none'; object-src 'none'; form-action 'none'; sandbox allow-scripts";
 
 /** Documents for guest frames, scoped to the thread that loaded them; served until released or dropped. */
@@ -38,6 +38,7 @@ export function createFrames() {
       if (!frame) return new Response("Not found", { status: 404 });
       return new Response(frame.html, { headers: {
         "content-type": "text/html; charset=utf-8", "content-security-policy": FRAME_CSP,
+        "Connection-Allowlist": "()",
         "cache-control": "no-store", "referrer-policy": "no-referrer", "x-content-type-options": "nosniff",
       } });
     },
