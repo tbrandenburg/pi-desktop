@@ -48,7 +48,8 @@ const prompt = async (text, answer) => {
 };
 const reopen = async () => {
   // Match the original turn, not the later "after restore" turn.
-  const user=page.locator('[data-slot="aui_user-message-root"]').filter({hasText:/^E2E_NATIVE_APP$/});
+  // Match message content, not the action bar whose hidden Edit text remains mounted.
+  const user=page.locator('[data-slot="aui_user-message-root"] .aui-user-message-content').filter({hasText:/^E2E_NATIVE_APP$/});
   if(await user.isVisible())return;
   const triggers=page.locator('[data-slot="aui_thread-list-item-trigger"]');
   for(let i=0;i<await triggers.count();i++){
