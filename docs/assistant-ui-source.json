@@ -1,10 +1,10 @@
 {
   "upstream": {
     "repository": "assistant-ui/assistant-ui",
-    "commit": "de4584cd326dca5c022242d576d6ef37cf5aafa9",
-    "packageCommit": "de4584cd326dca5c022242d576d6ef37cf5aafa9",
-    "packageTag": "@assistant-ui/react-pi@0.0.41",
-    "reactTag": "@assistant-ui/react@0.16.0"
+    "commit": "564d86e88a2bdba57ae549b051bc78e250d46f69",
+    "packageCommit": "564d86e88a2bdba57ae549b051bc78e250d46f69",
+    "packageTag": "@assistant-ui/react-pi@0.0.43",
+    "reactTag": "@assistant-ui/react@0.16.1"
   },
   "files": [
     {
@@ -28,7 +28,7 @@
     {
       "path": "src/renderer/upstream/components/assistant-ui/elements/attachment.shared.tsx",
       "upstreamPath": "packages/ui/src/components/react/assistant-ui/elements/attachment.shared.tsx",
-      "upstreamBlob": "a98c8f649fff78709a8603438f9c2e7005849b2d",
+      "upstreamBlob": "3f207944b4788e5e441c1878b5f640a19d31396b",
       "approvedPatches": []
     },
     {
@@ -100,13 +100,13 @@
     {
       "path": "src/renderer/upstream/components/assistant-ui/elements/thread-list.aui.tsx",
       "upstreamPath": "packages/ui/src/components/react/assistant-ui/elements/thread-list.aui.tsx",
-      "upstreamBlob": "d6e0277ecf6ae6295000384627a088008e415b8e",
+      "upstreamBlob": "307ff5ec42b9f2407e756b272dafd49c9bae0086",
       "approvedPatches": []
     },
     {
       "path": "src/renderer/upstream/components/assistant-ui/elements/thread.aui.tsx",
       "upstreamPath": "packages/ui/src/components/react/assistant-ui/elements/thread.aui.tsx",
-      "upstreamBlob": "24df040167d16f0ad3ddc5a52d68bff068550703",
+      "upstreamBlob": "b2dea619f23afe576bd8f5b1150859d7176f55d6",
       "approvedPatches": []
     },
     {
